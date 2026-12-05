@@ -107,9 +107,6 @@ targets:
         PRODUCT_NAME: VerbaRelayShare
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
-        # Shared code mentions UIPasteboard.general; with this on, that alone fails
-        # the compile (see the swift-share-extensions skill).
-        APPLICATION_EXTENSION_API_ONLY: NO
     entitlements:
       path: ShareExtension/VerbaRelayShare.entitlements
       properties:

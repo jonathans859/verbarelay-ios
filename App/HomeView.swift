@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 /// The start screen: choose a recording, pick the language.
@@ -51,7 +52,8 @@ struct HomeView: View {
             .navigationDestination(item: $model.transcription) { transcription in
                 TranscriptionView(
                     transcription: transcription,
-                    busyFooter: "Keep VerbaRelay open until the transcript is complete.")
+                    busyFooter: "Keep VerbaRelay open until the transcript is complete.",
+                    copy: { UIPasteboard.general.string = $0 })
                     .id(transcription.id)
                     .navigationTitle("Transcription")
                     .navigationBarTitleDisplayMode(.inline)

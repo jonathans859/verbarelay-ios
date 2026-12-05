@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 import VerbaRelayKit
 
 /// Progress, live text and the finished transcript of one recording.
@@ -7,6 +6,9 @@ struct TranscriptionView: View {
     let transcription: Transcription
     /// Shown under the status while the job runs, e.g. that closing stops it.
     var busyFooter: String?
+    /// Copies text to the clipboard. Only the app passes it: UIPasteboard is off limits
+    /// in an extension, and there the share sheet offers Copy anyway.
+    var copy: ((String) -> Void)?
     @AccessibilityFocusState private var transcriptFocused: Bool
     @State private var copied = false
 
@@ -74,9 +76,11 @@ struct TranscriptionView: View {
         }
         if !text.isEmpty {
             Section {
-                Button(copied ? "Copied" : "Copy the transcript") {
-                    UIPasteboard.general.string = text
-                    copied = true
+                if let copy {
+                    Button(copied ? "Copied" : "Copy the transcript") {
+                        copy(text)
+                        copied = true
+                    }
                 }
                 ShareLink("Share the transcript", item: text)
             }
