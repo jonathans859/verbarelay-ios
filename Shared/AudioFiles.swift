@@ -66,7 +66,7 @@ enum AudioFiles {
 
     private static func loadFileURL(_ provider: NSItemProvider) async -> URL? {
         await withCheckedContinuation { (continuation: CheckedContinuation<URL?, Never>) in
-            _ = provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
                 if let url = item as? URL {
                     continuation.resume(returning: url)
                 } else if let data = item as? Data {
