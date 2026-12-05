@@ -1,0 +1,29 @@
+name: CI
+
+# VerbaRelayKit on Linux: cheap (1x billing) and proves the package builds without
+# Apple frameworks. The iOS build runs in testflight.yml.
+on:
+  push:
+    branches: [main]
+    paths: &kit
+      - 'VerbaRelayKit/**'
+      - '.github/workflows/ci.yml'
+  pull_request:
+    paths: *kit
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit-linux:
+    name: VerbaRelayKit tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.4.0-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test
+        working-directory: VerbaRelayKit
+        run: swift build && swift test

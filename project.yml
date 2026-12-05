@@ -1,0 +1,146 @@
+# Source of truth for the Xcode project. XcodeGen (`xcodegen generate`) builds the
+# .xcodeproj and the Info.plists from this file. Neither is committed: there is no
+# Mac in this workflow, so CI is the only machine that generates them.
+name: VerbaRelay
+
+options:
+  bundleIdPrefix: com.jonathan859
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+
+packages:
+  VerbaRelayKit:
+    path: VerbaRelayKit
+
+settings:
+  base:
+    # The app targets stay in Swift 5 mode: they are only ever compiled on CI, and
+    # strict-concurrency surprises cost a 10x-billed macOS run each. VerbaRelayKit
+    # itself is Swift 6.
+    SWIFT_VERSION: "5.0"
+    # Never let this go down: TestFlight only offers a build whose version beats
+    # the installed one.
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  VerbaRelay:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Shared
+      - path: Resources
+    dependencies:
+      - package: VerbaRelayKit
+        product: VerbaRelayKit
+      - target: VerbaRelayShare
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jonathan859.verbarelay
+        PRODUCT_NAME: VerbaRelay
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    entitlements:
+      path: App/VerbaRelay.entitlements
+      properties:
+        # The shared group comes first, so Keychain writes land where the share
+        # extension can read them (see the swift-share-extensions skill).
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.jonathan859.verbarelay.shared
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: VerbaRelay
+        # XcodeGen does not map these build settings into the plist by itself.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # Teaches iOS the Opus and Ogg file extensions (WhatsApp and Telegram voice
+        # messages) as audio, so those files can match the share extension. Ignored
+        # where iOS already knows the type.
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.xiph.opus
+            UTTypeDescription: Opus audio
+            UTTypeConformsTo: [public.audio]
+            UTTypeTagSpecification:
+              public.filename-extension: [opus]
+              public.mime-type: [audio/opus]
+          - UTTypeIdentifier: org.xiph.ogg-audio
+            UTTypeDescription: Ogg audio
+            UTTypeConformsTo: [public.audio]
+            UTTypeTagSpecification:
+              public.filename-extension: [ogg, oga]
+              public.mime-type: [audio/ogg]
+        # Only standard HTTPS: exempt, which saves the export question on every upload.
+        ITSAppUsesNonExemptEncryption: false
+
+  VerbaRelayShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+      - path: Shared
+    dependencies:
+      - package: VerbaRelayKit
+        product: VerbaRelayKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jonathan859.verbarelay.share
+        PRODUCT_NAME: VerbaRelayShare
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+        # Shared code mentions UIPasteboard.general; with this on, that alone fails
+        # the compile (see the swift-share-extensions skill).
+        APPLICATION_EXTENSION_API_ONLY: NO
+    entitlements:
+      path: ShareExtension/VerbaRelayShare.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.jonathan859.verbarelay.shared
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: VerbaRelay
+        # Must match the app's, or the upload gets ITMS-90473.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            # At least one audio or video file; other attachments (a caption, a
+            # link) are tolerated.
+            NSExtensionActivationRule: >-
+              SUBQUERY(extensionItems, $extensionItem,
+              SUBQUERY($extensionItem.attachments, $attachment,
+              ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.audiovisual-content"
+              ).@count >= 1).@count >= 1
+
+schemes:
+  VerbaRelay:
+    build:
+      targets:
+        VerbaRelay: all
+        VerbaRelayShare: all
+    run:
+      config: Debug
+    archive:
+      config: Release

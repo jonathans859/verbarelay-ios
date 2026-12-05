@@ -1,0 +1,118 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The start screen: choose a recording, pick the language.
+struct HomeView: View {
+    @Bindable var model: AppModel
+    @State private var settings = SettingsStore.load()
+    @State private var showImporter = false
+    @State private var showSettings = false
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if settings.config == nil {
+                    Section {
+                        Text("Enter your server address and API token first.")
+                        Button("Open settings") { showSettings = true }
+                    }
+                }
+                Section {
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Label("Choose an audio file", systemImage: "waveform")
+                    }
+                    .disabled(settings.config == nil)
+                } footer: {
+                    Text("From Voice Memos, WhatsApp or any other app: Share, then VerbaRelay.")
+                }
+                Section {
+                    LanguagePicker(settings: $settings)
+                    Toggle("Translate into English", isOn: $settings.translate)
+                } header: {
+                    Text("Transcription").accessibilityAddTraits(.isHeader)
+                } footer: {
+                    Text("Also used when you share a recording to VerbaRelay.")
+                }
+                if let problem {
+                    Section {
+                        Label(problem, systemImage: "exclamationmark.triangle")
+                    }
+                }
+            }
+            .navigationTitle("VerbaRelay")
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Settings") { showSettings = true }
+                }
+            }
+            .navigationDestination(item: $model.transcription) { transcription in
+                TranscriptionView(
+                    transcription: transcription,
+                    busyFooter: "Keep VerbaRelay open until the transcript is complete.")
+                    .id(transcription.id)
+                    .navigationTitle("Transcription")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .onChange(of: transcription.isBusy, initial: true) { _, busy in
+                        model.busyChanged(busy)
+                    }
+                    .onDisappear { model.busyChanged(false) }
+            }
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audiovisualContent]) { result in
+                switch result {
+                case .success(let url):
+                    start(url)
+                case .failure:
+                    report("The file could not be opened.")
+                }
+            }
+            .sheet(isPresented: $showSettings, onDismiss: reloadSettings) {
+                NavigationStack { SettingsView() }
+            }
+            .onChange(of: settings.language) { _, _ in saveChoices() }
+            .onChange(of: settings.translate) { _, _ in saveChoices() }
+        }
+    }
+
+    private func start(_ url: URL) {
+        problem = nil
+        do {
+            try model.transcribe(picked: url)
+        } catch {
+            report("Enter your server address and API token first.")
+        }
+    }
+
+    private func report(_ message: String) {
+        problem = message
+        Announcer.say(message)
+    }
+
+    private func saveChoices() {
+        var saved = SettingsStore.load()
+        saved.language = settings.language
+        saved.translate = settings.translate
+        SettingsStore.save(saved)
+    }
+
+    private func reloadSettings() {
+        settings = SettingsStore.load()
+    }
+}
+
+/// Its own view, so nothing else on the screen rebuilds the menu while it is open.
+private struct LanguagePicker: View {
+    @Binding var settings: AppSettings
+
+    var body: some View {
+        Picker("Language", selection: $settings.language) {
+            Text("Detect automatically").tag("")
+            ForEach(Languages.all, id: \.code) { language in
+                Text(language.name).tag(language.code)
+            }
+        }
+        .pickerStyle(.menu)
+    }
+}

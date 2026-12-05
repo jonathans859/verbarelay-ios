@@ -1,0 +1,68 @@
+# VerbaRelay for iOS
+
+The iPhone and iPad app for [VerbaRelay](https://github.com/garo-pro/verbarelay), a
+self-hosted transcription service that runs Whisper on the computers you already own.
+
+## What it does
+
+- Transcribe recordings from any app: Share, then VerbaRelay. Voice Memos, WhatsApp
+  and Telegram voice messages, audio and video files from Files. The share sheet
+  transcribes right there, without opening the app.
+- Transcribe an audio or video file chosen in the app.
+- Shows progress as it happens: uploading, waiting for a free computer, which
+  computer is transcribing, and the text so far.
+- When the transcript is done, VoiceOver moves to it. The text is split into
+  paragraphs so you can move through it piece by piece. Copy or share it with one tap.
+- Choose the language or let the server detect it, and optionally translate into
+  English.
+
+Keep the share sheet or the app open until the transcript is done. Closing it or
+locking the phone ends the connection, and the server then stops the job. The app
+keeps the screen on while a job runs; the share sheet can't do that.
+
+## Setup
+
+1. On the server, create a token for the phone:
+   `verbarelay-server tokens create iphone`
+2. In the app, open Settings, enter the server address (for example
+   `transcribe.example.com:8443`) and the token, and choose
+   "Save and test the connection".
+
+The token is kept in the Keychain, shared only with the app's own share extension.
+The address must use https.
+
+## Layout
+
+- `VerbaRelayKit/`: Swift package with the server client, server-sent events parser,
+  the upload body writer (streams large files from disk) and paragraph grouping. No
+  Apple-only frameworks except the URLSession transport, so it builds and tests on
+  Linux and Windows.
+- `Shared/`: code used by both the app and the share extension (settings, the
+  transcription model and screen, file handling, VoiceOver announcements).
+- `App/`: the app.
+- `ShareExtension/`: the share sheet extension.
+- `project.yml`: the XcodeGen spec. The Xcode project is generated, not committed.
+
+## Building
+
+```sh
+cd VerbaRelayKit && swift test     # any platform with Swift 6
+xcodegen generate                  # macOS, then open VerbaRelay.xcodeproj
+```
+
+## CI and TestFlight
+
+- `ci.yml`: package tests on Linux.
+- `testflight.yml`: package tests and a simulator build on macOS. Pushes to main are
+  signed and uploaded to TestFlight by the shared `jonathans859/apple-ci` pipeline.
+  The upload runs once the repository variable `ASC_APP_ID` holds the App Store
+  Connect app id.
+- `release.yml`: publishing a GitHub release sends that build to external testers.
+
+Repository secrets: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`, `APPLE_TEAM_ID`,
+`APPLE_DEV_CERT_P12`, `APPLE_DEV_CERT_P12_PASSWORD`. Variables: `ASC_APP_ID`,
+optionally `TESTFLIGHT_EXTERNAL_GROUPS` and `APPLE_CACHED_CERT_IDS`.
+
+## License
+
+MIT

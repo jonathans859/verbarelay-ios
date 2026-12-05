@@ -1,0 +1,272 @@
+import Foundation
+import Testing
+
+@testable import VerbaRelayKit
+
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+// MARK: Addresses
+
+@Test func addressesAreNormalized() {
+    func url(_ text: String) -> String? { try? ServerConfig.normalizedURL(text).get().absoluteString }
+    #expect(url("transcribe.example.com:8443") == "https://transcribe.example.com:8443")
+    #expect(url(" https://transcribe.example.com:8443/ ") == "https://transcribe.example.com:8443")
+    #expect(url("https://example.com/vr/api/v1") == "https://example.com/vr")
+    #expect(url("https://example.com/v1") == "https://example.com")
+    #expect(url("https://example.com/api/v1/transcriptions") == "https://example.com")
+    #expect(url("http://example.com") == nil)
+    #expect(url("") == nil)
+    if case .failure(let error) = ServerConfig.normalizedURL("http://example.com") {
+        #expect(error.message == "The address must start with https://.")
+    }
+}
+
+// MARK: Server-sent events
+
+@Test func parserReadsEvents() {
+    var parser = ServerSentEventParser()
+    #expect(parser.feed(":") == nil)
+    #expect(parser.feed("event: segment") == nil)
+    #expect(parser.feed("data: {\"part\":0}\r") == nil)
+    #expect(parser.feed("") == .init(name: "segment", data: "{\"part\":0}"))
+    #expect(parser.feed("") == nil)
+    #expect(parser.feed("data: a") == nil)
+    #expect(parser.feed("data: b") == nil)
+    #expect(parser.finish() == .init(name: "message", data: "a\nb"))
+}
+
+@Test func serverErrorsBecomeSentences() throws {
+    let event = ServerSentEventParser.Event(name: "error", data: "{\"error\":\"no peer could finish the job\"}")
+    #expect(throws: VerbaRelayError("No peer could finish the job.", code: "job_failed")) {
+        _ = try EventDecoding.event(event)
+    }
+    #expect(try EventDecoding.event(.init(name: "something-new", data: "{}")) == nil)
+}
+
+// MARK: Upload body
+
+@Test func multipartBodyIsWrittenToDisk() throws {
+    let dir = try temporaryDirectory()
+    let audio = dir.appendingPathComponent("memo.m4a")
+    try Data("AUDIO".utf8).write(to: audio)
+    let upload = AudioUpload(fileURL: audio, filename: "Memo \"1\".m4a", mimeType: "audio/mp4")
+    let body = try MultipartFile.write(
+        fields: [("stream", "true"), ("language", "de")], upload: upload,
+        to: dir.appendingPathComponent("body"), boundary: "B")
+    let text = String(decoding: try Data(contentsOf: body.url), as: UTF8.self)
+    #expect(text == """
+        --B\r
+        Content-Disposition: form-data; name="stream"\r
+        \r
+        true\r
+        --B\r
+        Content-Disposition: form-data; name="language"\r
+        \r
+        de\r
+        --B\r
+        Content-Disposition: form-data; name="file"; filename="Memo %221%22.m4a"\r
+        Content-Type: audio/mp4\r
+        \r
+        AUDIO\r
+        --B--\r
+
+        """)
+    #expect(body.length == Int64(text.utf8.count))
+    #expect(body.contentType == "multipart/form-data; boundary=B")
+}
+
+@Test func emptyAudioIsRefused() throws {
+    let dir = try temporaryDirectory()
+    let audio = dir.appendingPathComponent("empty.wav")
+    try Data().write(to: audio)
+    let upload = AudioUpload(fileURL: audio, filename: "empty.wav", mimeType: "audio/wav")
+    #expect(throws: VerbaRelayError("The audio file is empty.", code: "empty")) {
+        _ = try MultipartFile.write(fields: [], upload: upload, to: dir.appendingPathComponent("body"))
+    }
+}
+
+@Test func optionsBecomeFields() {
+    #expect(VerbaRelayClient.fields(.init()).map(\.name) == ["stream"])
+    let fields = VerbaRelayClient.fields(.init(language: "de", translate: true))
+    #expect(fields.map(\.name) == ["stream", "language", "translate"])
+    #expect(fields.map(\.value) == ["true", "de", "true"])
+}
+
+// MARK: Transcription stream
+
+@Test func transcriptionStreamsEventsUntilDone() async throws {
+    let transport = FakeTransport(status: 200, body: """
+        event: queued
+        data: {"job_id":"j","duration_ms":61000,"parts":2,"notices":[]}
+
+        :
+
+        event: assigned
+        data: {"part":0,"peer":"desk"}
+
+        event: segment
+        data: {"part":0,"start_ms":0,"end_ms":4000,"text":" Hello there."}
+
+        event: done
+        data: {"id":"j","text":" Hello there.","language":"en","model":"large-v3-turbo","duration_ms":61000,"words":2,"parts":2,"segments":[{"start_ms":0,"end_ms":4000,"text":" Hello there."}],"notices":[]}
+
+        """)
+    let (client, upload, dir) = try setUp(transport)
+    var events: [TranscriptionEvent] = []
+    for try await event in client.transcribe(upload, options: .init(language: "en"), workDirectory: dir) {
+        events.append(event)
+    }
+    #expect(events.count == 4)
+    #expect(events[0] == .queued(durationMs: 61000, parts: 2, notices: []))
+    #expect(events[1] == .assigned(part: 0, peer: "desk"))
+    #expect(events[2] == .segment(part: 0, Segment(startMs: 0, endMs: 4000, text: " Hello there.")))
+    guard case .done(let transcript) = events[3] else {
+        Issue.record("no transcript")
+        return
+    }
+    #expect(transcript.cleanText == "Hello there.")
+    #expect(transcript.model == "large-v3-turbo")
+
+    let request = try #require(transport.lastRequest.value)
+    #expect(request.url?.absoluteString == "https://vr.example.com/api/v1/transcriptions")
+    #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer secret")
+    let sent = String(decoding: try #require(transport.lastBody.value), as: UTF8.self)
+    #expect(sent.contains("name=\"language\"\r\n\r\nen\r\n"))
+    #expect(sent.contains("AUDIO"))
+    // The upload body is removed afterwards; only the audio file stays.
+    let left = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+    #expect(left == ["memo.m4a"])
+}
+
+@Test func rejectedTokenIsExplained() async throws {
+    let transport = FakeTransport(status: 401, body: "{\"error\":\"missing or invalid token\"}")
+    let (client, upload, dir) = try setUp(transport)
+    await #expect(throws: VerbaRelayError("The server did not accept the API token.", code: "unauthorized")) {
+        for try await _ in client.transcribe(upload, options: .init(), workDirectory: dir) {}
+    }
+}
+
+@Test func failedJobIsExplained() async throws {
+    let transport = FakeTransport(status: 200, body: """
+        event: queued
+        data: {"job_id":"j","duration_ms":1000,"parts":1,"notices":[]}
+
+        event: error
+        data: {"error":"no peer could finish the job"}
+
+        """)
+    let (client, upload, dir) = try setUp(transport)
+    var received = 0
+    await #expect(throws: VerbaRelayError("No peer could finish the job.", code: "job_failed")) {
+        for try await _ in client.transcribe(upload, options: .init(), workDirectory: dir) { received += 1 }
+    }
+    #expect(received == 1)
+}
+
+@Test func truncatedStreamIsAnError() async throws {
+    let transport = FakeTransport(status: 200, body: "event: queued\ndata: {\"duration_ms\":1,\"parts\":1}\n\n")
+    let (client, upload, dir) = try setUp(transport)
+    await #expect(throws: VerbaRelayError(
+        "The connection ended before the transcript was complete.", code: "incomplete")) {
+        for try await _ in client.transcribe(upload, options: .init(), workDirectory: dir) {}
+    }
+}
+
+// MARK: Status
+
+@Test func statusIsSummarized() async throws {
+    let transport = FakeTransport(status: 200, body: """
+        {"version":"0.9.0","policy":{"enforce":true,"default_model":"large-v3-turbo","allow_request_override":false,"allowed_models":[]},
+         "peers":[{"id":"1","name":"desk","accelerator":"RTX 4070","backend":"cuda","score":31.5,"working":false,"models":[]},
+                  {"id":"2","name":"laptop","accelerator":null,"backend":"cpu","score":null,"working":true,"models":[]}]}
+        """)
+    let client = VerbaRelayClient(
+        config: ServerConfig(baseURL: URL(string: "https://vr.example.com")!, token: "secret"),
+        transport: transport)
+    let status = try await client.status()
+    #expect(status.summary
+        == "Connected to VerbaRelay 0.9.0. 2 computers are online: desk (cuda), laptop (cpu), busy. Model: large-v3-turbo.")
+    #expect(transport.lastRequest.value?.url?.absoluteString == "https://vr.example.com/api/v1/status")
+}
+
+@Test func statusWithoutPeers() throws {
+    let status = ServerStatus(version: "1.0", policy: nil, peers: [])
+    #expect(status.summary == "Connected to VerbaRelay 1.0. No computer is online to transcribe right now.")
+}
+
+// MARK: Reading
+
+@Test func segmentsAreGroupedIntoParagraphs() {
+    let short = (0..<6).map { Segment(startMs: UInt64($0), endMs: 0, text: " Sentence number \($0).") }
+    #expect(Paragraphs.group(short) == [short.map { $0.text.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")])
+    #expect(Paragraphs.group(short, target: 30).count == 3)
+    // No sentence end: the limit still splits it.
+    let runOn = (0..<10).map { _ in Segment(startMs: 0, endMs: 0, text: " and then") }
+    #expect(Paragraphs.group(runOn, target: 10, limit: 30).count == 3)
+    #expect(Paragraphs.group([Segment(startMs: 0, endMs: 0, text: "  ")]).isEmpty)
+}
+
+@Test func durationsAreSpoken() {
+    #expect(Durations.spoken(ms: 0) == "0 seconds")
+    #expect(Durations.spoken(ms: 1_000) == "1 second")
+    #expect(Durations.spoken(ms: 185_400) == "3 minutes 5 seconds")
+    #expect(Durations.spoken(ms: 3_600_000) == "1 hour")
+}
+
+// MARK: Helpers
+
+final class Box<T: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: T?
+    var value: T? {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
+}
+
+struct FakeTransport: HTTPTransport {
+    let status: Int
+    let body: String
+    let lastRequest = Box<URLRequest>()
+    let lastBody = Box<Data>()
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        lastRequest.value = request
+        return (Data(body.utf8), response(request))
+    }
+
+    func lines(
+        _ request: URLRequest, bodyFile: URL
+    ) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, Error>) {
+        lastRequest.value = request
+        lastBody.value = try Data(contentsOf: bodyFile)
+        let lines = body.components(separatedBy: "\n")
+        let stream = AsyncThrowingStream<String, Error> { continuation in
+            for line in lines { continuation.yield(line) }
+            continuation.finish()
+        }
+        return (response(request), stream)
+    }
+
+    private func response(_ request: URLRequest) -> HTTPURLResponse {
+        HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: [:])!
+    }
+}
+
+func temporaryDirectory() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vrk-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
+func setUp(_ transport: FakeTransport) throws -> (VerbaRelayClient, AudioUpload, URL) {
+    let dir = try temporaryDirectory()
+    let audio = dir.appendingPathComponent("memo.m4a")
+    try Data("AUDIO".utf8).write(to: audio)
+    let client = VerbaRelayClient(
+        config: ServerConfig(baseURL: URL(string: "https://vr.example.com")!, token: "secret"),
+        transport: transport)
+    return (client, AudioUpload(fileURL: audio, filename: "memo.m4a", mimeType: "audio/mp4"), dir)
+}

@@ -1,0 +1,24 @@
+name: Release to TestFlight
+
+# Publishing a GitHub release promotes the build testflight.yml already uploaded
+# for the tagged commit (no rebuild) to the external testers. The release body
+# becomes "What to Test". Tags: vX.Y.Z for a new version, vX.Y.Z-bN for a later
+# build of the same version.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  external:
+    uses: jonathans859/apple-ci/.github/workflows/release.yml@v1
+    secrets: inherit
+    with:
+      app-id: ${{ vars.ASC_APP_ID }}
+      build-workflow: testflight.yml
+      artifact-name: verbarelay-ipa
+      platforms: IOS
+      groups: ${{ vars.TESTFLIGHT_EXTERNAL_GROUPS || 'External' }}
