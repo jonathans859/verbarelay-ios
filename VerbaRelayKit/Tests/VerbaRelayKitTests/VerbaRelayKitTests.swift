@@ -233,23 +233,33 @@ import FoundationNetworking
     let original = "hello how are you i am fine thanks"
     #expect(Polishing.accept(original: original, cleaned: "Hello, how are you? I am fine, thanks."))
     #expect(!Polishing.accept(original: original, cleaned: "Hi! How's it going? Great."))
+    #expect(!Polishing.accept(original: "ich bin heute in berlin", cleaned: "I am in Berlin today."))
     #expect(!Polishing.accept(original: original, cleaned: "  "))
     #expect(Polishing.similarity(original: "a b c d", cleaned: "a b c d") == 1)
 }
 
-@Test func cleanedWordsKeepTheirTimes() {
+@Test func onlyPunctuationAndCaseAreTaken() {
     let original = [
         TimedWord(text: "hello", startMs: 0), TimedWord(text: "how", startMs: 400),
         TimedWord(text: "are", startMs: 600), TimedWord(text: "you", startMs: 800),
     ]
-    let aligned = Polishing.align(cleaned: "Hello, how are you?", to: original[...])
-    #expect(aligned == [
+    #expect(Polishing.transfer(cleaned: "Hello, how are you?", onto: original[...]) == [
         TimedWord(text: "Hello,", startMs: 0), TimedWord(text: "how", startMs: 400),
         TimedWord(text: "are", startMs: 600), TimedWord(text: "you?", startMs: 800),
     ])
-    // A word the model split takes the time of the word before.
-    let split = Polishing.align(cleaned: "hello how a re you", to: original[...])
-    #expect(split.map(\.startMs) == [0, 400, 400, 400, 800])
+    // Replaced, added and split words are ignored: the original words stay, with their times.
+    let changed = Polishing.transfer(cleaned: "Hi, how are you doing? Ah re", onto: original[...])
+    #expect(changed.map(\.text) == ["hello", "how", "are", "you"])
+    #expect(changed.map(\.startMs) == [0, 400, 600, 800])
+    // Apostrophes and capitals are punctuation and case.
+    let german = [TimedWord(text: "dont", startMs: 0), TimedWord(text: "berlin", startMs: 5)]
+    #expect(Polishing.transfer(cleaned: "Don't Berlin.", onto: german[...]).map(\.text) == ["Don't", "Berlin."])
+}
+
+@Test func instructionsNameTheLanguage() {
+    #expect(Polishing.cleanupInstructions(language: "German").contains("The transcript is in German"))
+    #expect(!Polishing.cleanupInstructions(language: nil).contains("transcript is in"))
+    #expect(Polishing.summaryInstructions(language: "German").contains("Write the summary in German"))
 }
 
 @Test func cleanupChunksStayBelowTheLimit() {
