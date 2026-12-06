@@ -33,15 +33,11 @@ struct HomeView: View {
                     } label: {
                         Label("History", systemImage: "clock")
                     }
-                } footer: {
-                    Text("From Voice Memos, WhatsApp or any other app: Share, then VerbaRelay.")
                 }
                 Section {
                     LanguagePicker(settings: $settings)
                 } header: {
                     Text("Transcription").accessibilityAddTraits(.isHeader)
-                } footer: {
-                    Text("Also used when you share a recording to VerbaRelay.")
                 }
                 if let problem {
                     Section {
