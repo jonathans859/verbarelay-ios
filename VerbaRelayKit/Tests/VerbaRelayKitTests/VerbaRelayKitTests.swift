@@ -372,3 +372,21 @@ func setUp(_ transport: FakeTransport) throws -> (VerbaRelayClient, AudioUpload,
         transport: transport)
     return (client, AudioUpload(fileURL: audio, filename: "memo.m4a", mimeType: "audio/mp4"), dir)
 }
+
+@Test func changedWordsAreCounted() {
+    let original = ["hello", "locatification", "works"].map { TimedWord(text: $0, startMs: 0) }
+    let punctuated = ["Hello,", "Locatification", "works."].map { TimedWord(text: $0, startMs: 0) }
+    let changed = ["Hello,", "Locatizitation", "works."].map { TimedWord(text: $0, startMs: 0) }
+    #expect(Polishing.changedWords(original: original, polished: punctuated) == 0)
+    #expect(Polishing.changedWords(original: original, polished: changed) == 1)
+    // The transfer can never produce a changed word, whatever the model answers.
+    let transferred = Polishing.transfer(cleaned: "Hello, Locatizitation works.", onto: original[...])
+    #expect(Polishing.changedWords(original: original, polished: transferred) == 0)
+    #expect(transferred.map(\.text) == ["Hello,", "locatification", "works."])
+    var record = TranscriptRecord(
+        title: "a", audioFilename: nil, durationMs: 0, language: "en", model: nil, source: .server,
+        translated: false, words: changed, polished: true, transcribedWords: original)
+    #expect(record.changedWordCount == 1)
+    record.transcribedWords = nil
+    #expect(record.changedWordCount == 0)
+}

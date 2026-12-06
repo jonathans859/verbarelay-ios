@@ -79,6 +79,13 @@ public enum Polishing {
         }
     }
 
+    /// How many words differ in more than punctuation and case. Clean-up should always
+    /// give 0; anything else is shown to the user.
+    public static func changedWords(original: [TimedWord], polished: [TimedWord]) -> Int {
+        let a = original.map { normalized($0.text) }, b = polished.map { normalized($0.text) }
+        return max(a.count, b.count) - match(a, b).length
+    }
+
     /// The instructions for the clean-up model. `language` is the transcript's language
     /// in English ("German"), as the transcription detected it; nil when unknown.
     public static func cleanupInstructions(language: String?) -> String {

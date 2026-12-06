@@ -14,13 +14,23 @@ struct RecordSections: View {
     /// limits there, and the share sheet offers Copy anyway).
     var copy: ((String) -> Void)?
     @State private var copied = false
+    @State private var showTranscribed = false
+
+    /// The paragraphs on screen: as transcribed, or with the clean-up.
+    private var shown: [TimedParagraph] {
+        guard showTranscribed, let words = record.transcribedWords else { return paragraphs }
+        return Paragraphs.build(words)
+    }
 
     var body: some View {
         Section {
             if paragraphs.isEmpty {
                 Text("No speech was found in the recording.")
             }
-            ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, paragraph in
+            if record.transcribedWords != nil {
+                Toggle("Show the text as transcribed, without Apple Intelligence", isOn: $showTranscribed)
+            }
+            ForEach(Array(shown.enumerated()), id: \.offset) { index, paragraph in
                 TimedText(paragraph: paragraph, focusToken: index == 0 ? focusToken : nil) { ms in
                     play(from: ms)
                 }
@@ -71,7 +81,12 @@ struct RecordSections: View {
         var items = [Languages.name(record.language)]
         if record.translated { items.append("translated into English") }
         items.append(record.source == .device ? "transcribed on this iPhone" : (record.model ?? "VerbaRelay"))
-        if record.polished { items.append("punctuation fixed by Apple Intelligence") }
+        if record.polished {
+            let changed = record.changedWordCount
+            items.append(changed == 0
+                ? "punctuation fixed by Apple Intelligence, no words changed"
+                : "punctuation fixed by Apple Intelligence, \(changed) words differ from the transcription")
+        }
         items.append(Durations.spoken(ms: record.durationMs))
         return items.joined(separator: ", ")
     }
