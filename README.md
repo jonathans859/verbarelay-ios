@@ -8,7 +8,12 @@ self-hosted transcription service that runs Whisper on the computers you already
 - Transcribe recordings from any app: Share, then VerbaRelay. Voice Memos, WhatsApp
   and Telegram voice messages, audio and video files from Files. The share sheet
   transcribes right there, without opening the app.
-- Transcribe an audio or video file chosen in the app.
+- Transcribe audio or video files chosen in the app.
+- Several recordings at once, shared together or chosen together: they are transcribed
+  one after another on one screen. A summary of all of them comes first; each recording
+  follows under its own heading (VoiceOver's headings rotor jumps between them), with
+  its summary folded behind a Summary button and its transcript below. Copy or share
+  everything in one go. Each recording is also saved to the history on its own.
 - Shows progress as it happens: uploading, waiting for a free computer, which
   computer is transcribing, and the text so far.
 - When the transcript is done, VoiceOver moves to it. The text is split into

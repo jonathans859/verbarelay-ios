@@ -390,3 +390,26 @@ func setUp(_ transport: FakeTransport) throws -> (VerbaRelayClient, AudioUpload,
     record.transcribedWords = nil
     #expect(record.changedWordCount == 0)
 }
+
+// MARK: Several recordings
+
+@Test func recordingsAreNumberedInThePrompt() {
+    let prompt = Polishing.recordingsPrompt(["About the trip.", "About the budget."], first: 3)
+    #expect(prompt.hasPrefix("These are 2 separate recordings"))
+    #expect(prompt.contains("Recording 3:\nAbout the trip."))
+    #expect(prompt.contains("Recording 4:\nAbout the budget."))
+}
+
+@Test func recordingGroupsStayBelowTheLimit() {
+    let texts = ["aaaa", "bbbb", "cccc", "dd", String(repeating: "e", count: 20)]
+    let groups = Polishing.groups(texts, limit: 10)
+    #expect(groups == [["aaaa", "bbbb"], ["cccc", "dd"], [String(repeating: "e", count: 10)]])
+    #expect(Polishing.groups([], limit: 10).isEmpty)
+    #expect(Polishing.groups(["a", "b"]) == [["a", "b"]])
+}
+
+@Test func mainLanguageIsTheMostCommon() {
+    #expect(Polishing.mainLanguage(["de", "en", "de", ""]) == "de")
+    #expect(Polishing.mainLanguage(["en", "de"]) == "en")
+    #expect(Polishing.mainLanguage(["", ""]) == "")
+}

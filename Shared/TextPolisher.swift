@@ -82,6 +82,28 @@ enum TextPolisher {
         return await respond(instructions, Polishing.combinePrompt(summaries))
     }
 
+    /// One summary of several recordings, from each one's summary (or the start of its
+    /// transcript when it has none). Many recordings are summarized in groups first, then
+    /// the groups' summaries are combined.
+    static func summarizeRecordings(_ texts: [String], language: String) async -> String? {
+        let instructions = Polishing.summaryInstructions(language: languageName(language))
+        let groups = Polishing.groups(texts)
+        guard !groups.isEmpty else { return nil }
+        var summaries: [String] = []
+        var first = 1
+        for group in groups {
+            if Task.isCancelled { return nil }
+            guard let summary = await respond(instructions, Polishing.recordingsPrompt(group, first: first)) else {
+                return nil
+            }
+            summaries.append(summary)
+            first += group.count
+        }
+        if summaries.count == 1 { return summaries[0] }
+        if Task.isCancelled { return nil }
+        return await respond(instructions, Polishing.combineRecordingsPrompt(summaries))
+    }
+
     private static func respond(_ instructions: String, _ prompt: String) async -> String? {
         let session = LanguageModelSession(model: model, instructions: instructions)
         do {

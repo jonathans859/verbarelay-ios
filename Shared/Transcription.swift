@@ -10,6 +10,8 @@ import VerbaRelayKit
 @Observable
 final class Transcription: Identifiable, Hashable {
     enum Phase: Equatable {
+        /// In a batch, until the recordings before it are done.
+        case waiting
         case preparing
         case uploading
         case queued
@@ -49,9 +51,13 @@ final class Transcription: Identifiable, Hashable {
     private var task: Task<Void, Never>?
     private var summaryTask: Task<Void, Never>?
 
-    init(settings: AppSettings) {
+    /// `filename` is shown until the file is read; `waiting` holds it in a batch until
+    /// its turn.
+    init(settings: AppSettings, filename: String? = nil, waiting: Bool = false) {
         self.settings = settings
         client = settings.config.map { VerbaRelayClient(config: $0, transport: URLSessionTransport()) }
+        self.filename = filename
+        if waiting { phase = .waiting }
     }
 
     nonisolated static func == (lhs: Transcription, rhs: Transcription) -> Bool { lhs === rhs }
@@ -67,6 +73,8 @@ final class Transcription: Identifiable, Hashable {
     /// One sentence for the status row; it is also what VoiceOver reads there.
     var statusText: String {
         switch phase {
+        case .waiting:
+            return "Waiting for the recordings before it."
         case .preparing:
             return "Reading the file…"
         case .uploading:
@@ -99,9 +107,12 @@ final class Transcription: Identifiable, Hashable {
         durationMs.map { ", \(Durations.spoken(ms: $0)) of audio" } ?? ""
     }
 
-    /// Reads the file with `load`, then transcribes it.
-    func run(_ load: @escaping @MainActor () async throws -> AudioUpload) {
-        Announcer.say(client == nil ? "Transcribing on this iPhone." : "Uploading.", queued: false)
+    /// Reads the file with `load`, then transcribes it. `intro` is said first, e.g. which
+    /// recording of a batch this is.
+    func run(_ load: @escaping @MainActor () async throws -> AudioUpload, intro: String? = nil) {
+        phase = .preparing
+        let start = client == nil ? "Transcribing on this iPhone." : "Uploading."
+        Announcer.say(intro.map { "\($0) \(start)" } ?? start, queued: false)
         task = Task { [weak self] in
             let upload: AudioUpload
             do {
@@ -136,6 +147,22 @@ final class Transcription: Identifiable, Hashable {
     func stop() {
         task?.cancel()
         summaryTask?.cancel()
+    }
+
+    /// Returns once the transcript is done or failed; the summary may still be coming.
+    func waitForTranscript() async {
+        await task?.value
+    }
+
+    /// Returns once the summary is written, or there won't be one.
+    func waitForSummary() async {
+        await summaryTask?.value
+    }
+
+    /// A batch was stopped before this recording's turn.
+    func skip() {
+        guard phase == .waiting else { return }
+        phase = .failed("Not transcribed: stopped before its turn.")
     }
 
     // MARK: Transcribing

@@ -115,4 +115,51 @@ public enum Polishing {
         "These are summaries of consecutive parts of one transcript. Combine them into one short summary:\n\n"
             + summaries.joined(separator: "\n\n")
     }
+
+    // MARK: Several recordings
+
+    /// The prompt for one summary of several separate recordings. Each entry is a
+    /// recording's summary, or the start of its transcript when it has none; `first` is
+    /// the number of the first entry, for groups after the first.
+    public static func recordingsPrompt(_ texts: [String], first: Int = 1) -> String {
+        let items = texts.enumerated().map { index, text in "Recording \(first + index):\n\(text)" }
+        return "These are \(texts.count) separate recordings, each given as a summary or the start of its "
+            + "transcript. Write one short summary of all of them together: what they are about, the main "
+            + "points, and any decisions, dates or tasks. Say which recording something comes from only "
+            + "where it matters.\n\n" + items.joined(separator: "\n\n")
+    }
+
+    /// The prompt that joins the summaries of groups of recordings into one.
+    public static func combineRecordingsPrompt(_ summaries: [String]) -> String {
+        "These are summaries of consecutive groups of separate recordings. Combine them into one "
+            + "short summary of all the recordings together:\n\n" + summaries.joined(separator: "\n\n")
+    }
+
+    /// Consecutive groups of texts of at most `limit` characters together, so each group
+    /// fits the on-device model's small context. A text longer than `limit` is cut to it.
+    public static func groups(_ texts: [String], limit: Int = 5000) -> [[String]] {
+        var groups: [[String]] = []
+        var current: [String] = []
+        var length = 0
+        for text in texts {
+            let text = String(text.prefix(limit))
+            if !current.isEmpty, length + text.count > limit {
+                groups.append(current)
+                current = []
+                length = 0
+            }
+            current.append(text)
+            length += text.count
+        }
+        if !current.isEmpty { groups.append(current) }
+        return groups
+    }
+
+    /// The language most of the recordings are in, for the summary of all of them;
+    /// empty when none is known. Ties go to the language that comes first.
+    public static func mainLanguage(_ codes: [String]) -> String {
+        let known = codes.filter { !$0.isEmpty }
+        let counts = Dictionary(known.map { ($0, 1) }, uniquingKeysWith: +)
+        return known.max { counts[$0, default: 0] < counts[$1, default: 0] } ?? ""
+    }
 }
