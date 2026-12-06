@@ -38,19 +38,27 @@ enum TextPolisher {
         }
     }
 
-    /// The piece with fixed punctuation and its word times, or nil to keep it as it was.
-    static func clean(_ words: ArraySlice<TimedWord>) async -> [TimedWord]? {
+    /// A language code as an English name for the model's instructions: "de" → "German".
+    static func languageName(_ code: String) -> String? {
+        guard !code.isEmpty else { return nil }
+        return Locale(identifier: "en_US").localizedString(forLanguageCode: code)
+    }
+
+    /// The piece with fixed punctuation, or nil to keep it as it was. The words and their
+    /// times stay the transcribed ones; only punctuation and case come from the model.
+    static func clean(_ words: ArraySlice<TimedWord>, language: String) async -> [TimedWord]? {
         let original = TimedParagraph(words: words).text
         guard !original.isEmpty else { return nil }
         // A new session per piece: the context stays small and pieces don't influence
         // each other.
-        let session = LanguageModelSession(model: model, instructions: Polishing.cleanupInstructions)
+        let session = LanguageModelSession(
+            model: model, instructions: Polishing.cleanupInstructions(language: languageName(language)))
         do {
             let response = try await session.respond(
                 to: Polishing.cleanupPrompt(original), options: GenerationOptions(temperature: 0))
             let cleaned = response.content
             guard Polishing.accept(original: original, cleaned: cleaned) else { return nil }
-            return Polishing.align(cleaned: cleaned, to: words)
+            return Polishing.transfer(cleaned: cleaned, onto: words)
         } catch {
             return nil
         }
@@ -58,19 +66,20 @@ enum TextPolisher {
 
     /// A short summary, or nil when none could be written. Long transcripts are summarized
     /// in parts first, then the parts' summaries are combined.
-    static func summarize(_ words: [TimedWord]) async -> String? {
+    static func summarize(_ words: [TimedWord], language: String) async -> String? {
+        let instructions = Polishing.summaryInstructions(language: languageName(language))
         let parts = Polishing.chunks(words, target: 4000, limit: 5000).map { TimedParagraph(words: $0).text }
         guard !parts.isEmpty else { return nil }
         var summaries: [String] = []
         for part in parts {
             if Task.isCancelled { return nil }
-            guard let summary = await respond(Polishing.summaryInstructions, Polishing.summaryPrompt(part)) else {
+            guard let summary = await respond(instructions, Polishing.summaryPrompt(part)) else {
                 return nil
             }
             summaries.append(summary)
         }
         if summaries.count == 1 { return summaries[0] }
-        return await respond(Polishing.summaryInstructions, Polishing.combinePrompt(summaries))
+        return await respond(instructions, Polishing.combinePrompt(summaries))
     }
 
     private static func respond(_ instructions: String, _ prompt: String) async -> String? {

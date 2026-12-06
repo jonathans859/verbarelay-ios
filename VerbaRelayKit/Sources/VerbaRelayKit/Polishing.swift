@@ -1,8 +1,9 @@
 import Foundation
 
 /// The platform-neutral half of cleaning up a transcript with a language model: cutting
-/// it into pieces the on-device model can handle, deciding whether its answer only fixed
-/// punctuation and capitalisation, and carrying the word times over to the new text.
+/// it into pieces the on-device model can handle, and taking only punctuation and
+/// capitalisation from its answer. The words themselves always stay the transcribed ones:
+/// a model told to fix commas still swaps words now and then.
 public enum Polishing {
     /// Pieces of roughly `target` characters for the model, ending at sentence ends where
     /// possible. The on-device model has a small context, so pieces stay well below it.
@@ -55,47 +56,49 @@ public enum Polishing {
         return Double(match(a, b).length) / Double(max(a.count, b.count))
     }
 
-    /// Whether to use the model's text: it must keep practically every word.
+    /// Whether the model's answer is close enough to the original to take punctuation
+    /// from. Below this it answered something else (a translation, a rewrite) and its
+    /// commas would land in the wrong places.
     public static func accept(original: String, cleaned: String) -> Bool {
         let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !trimmed.isEmpty && similarity(original: original, cleaned: trimmed) >= 0.9
+        return !trimmed.isEmpty && similarity(original: original, cleaned: trimmed) >= 0.8
     }
 
-    /// The cleaned text as words, each with the time of its partner in the original.
-    /// Words without a partner (a split or merged word) take the time of the word before.
-    public static func align(cleaned: String, to original: ArraySlice<TimedWord>) -> [TimedWord] {
+    /// The original words with the punctuation and capitalisation of the model's answer.
+    /// A word takes the model's spelling only when it is the same word apart from case and
+    /// punctuation ("dont" may become "don't", "berlin" "Berlin,"). Words the model changed,
+    /// added, dropped, split or merged are ignored: the result has exactly the original
+    /// words, in order, with their times.
+    public static func transfer(cleaned: String, onto original: ArraySlice<TimedWord>) -> [TimedWord] {
         let pieces = cleaned.split(whereSeparator: \.isWhitespace).map(String.init)
-        let originalTokens = original.map { normalized($0.text) }
-        let (_, partners) = match(pieces.map(normalized), originalTokens)
-        let times = original.map(\.startMs)
-        var last = times.first ?? 0
-        var result: [TimedWord] = []
-        for (index, piece) in pieces.enumerated() {
-            if let partner = partners[index] {
-                last = max(last, times[partner])
-            }
-            result.append(TimedWord(text: piece, startMs: last))
+        let originalWords = Array(original)
+        let (_, partners) = match(originalWords.map { normalized($0.text) }, pieces.map(normalized))
+        return originalWords.enumerated().map { index, word in
+            guard let partner = partners[index], !normalized(word.text).isEmpty else { return word }
+            return TimedWord(text: pieces[partner], startMs: word.startMs)
         }
-        return result
     }
 
-    /// The instructions for the clean-up model.
-    public static let cleanupInstructions = """
-        You fix punctuation and capitalization in speech transcripts. \
-        Keep every word exactly as it is, in the same order and in the same language. \
-        Do not add, remove, translate, summarize or explain anything. \
-        Reply with the corrected text only.
-        """
+    /// The instructions for the clean-up model. `language` is the transcript's language
+    /// in English ("German"), as the transcription detected it; nil when unknown.
+    public static func cleanupInstructions(language: String?) -> String {
+        let languageLine = language.map { "The transcript is in \($0); keep it in \($0). " } ?? ""
+        return "You fix punctuation and capitalization in speech transcripts. " + languageLine
+            + "Keep every word exactly as it is, in the same order. Never replace, correct, add, remove "
+            + "or translate a word, even if it looks wrong. Only add or change punctuation marks and "
+            + "upper or lower case. Reply with the corrected text only."
+    }
 
     public static func cleanupPrompt(_ text: String) -> String {
-        "Fix the punctuation and capitalization of this transcript:\n\n\(text)"
+        "Fix only the punctuation and capitalization of this transcript:\n\n\(text)"
     }
 
-    public static let summaryInstructions = """
-        You summarize speech transcripts in a few short sentences, in the language of the \
-        transcript. Mention the main points and any decisions, dates or tasks. \
-        Reply with the summary only.
-        """
+    public static func summaryInstructions(language: String?) -> String {
+        let languageLine = language.map { "Write the summary in \($0), the language of the transcript. " }
+            ?? "Write the summary in the language of the transcript. "
+        return "You summarize speech transcripts in a few short sentences. " + languageLine
+            + "Mention the main points and any decisions, dates or tasks. Reply with the summary only."
+    }
 
     public static func summaryPrompt(_ text: String) -> String {
         "Summarize this transcript:\n\n\(text)"

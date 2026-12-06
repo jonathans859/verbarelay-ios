@@ -239,7 +239,7 @@ final class Transcription: Identifiable, Hashable {
         for (index, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
             phase = .polishing(index + 1, chunks.count)
-            if let cleaned = await TextPolisher.clean(chunk) {
+            if let cleaned = await TextPolisher.clean(chunk, language: record.language) {
                 words += cleaned
                 changed = true
             } else {
@@ -279,9 +279,10 @@ final class Transcription: Identifiable, Hashable {
         if settings.summarize, TextPolisher.isAvailable {
             summarizing = true
             let words = record.words
+            let language = record.language
             let keep = settings.keepHistory
             summaryTask = Task { [weak self] in
-                let summary = await TextPolisher.summarize(words)
+                let summary = await TextPolisher.summarize(words, language: language)
                 guard let self else { return }
                 self.summarizing = false
                 guard let summary, !Task.isCancelled, self.record != nil else { return }
