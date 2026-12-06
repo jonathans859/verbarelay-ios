@@ -38,7 +38,6 @@ struct HomeView: View {
                 }
                 Section {
                     LanguagePicker(settings: $settings)
-                    Toggle("Translate into English", isOn: $settings.translate)
                 } header: {
                     Text("Transcription").accessibilityAddTraits(.isHeader)
                 } footer: {
@@ -81,7 +80,6 @@ struct HomeView: View {
                 NavigationStack { SettingsView() }
             }
             .onChange(of: settings.language) { _, _ in saveChoices() }
-            .onChange(of: settings.translate) { _, _ in saveChoices() }
         }
     }
 
@@ -102,7 +100,6 @@ struct HomeView: View {
     private func saveChoices() {
         var saved = SettingsStore.load()
         saved.language = settings.language
-        saved.translate = settings.translate
         SettingsStore.save(saved)
     }
 

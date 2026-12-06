@@ -13,8 +13,7 @@ self-hosted transcription service that runs Whisper on the computers you already
   computer is transcribing, and the text so far.
 - When the transcript is done, VoiceOver moves to it. The text is split into
   paragraphs so you can move through it piece by piece. Copy or share it with one tap.
-- Choose the language or let the server detect it, and optionally translate into
-  English.
+- Choose the language or let the server detect it.
 - When the server is unavailable or not set up, the iPhone transcribes the recording
   itself with Apple's speech model (iOS 26). It uses the language chosen in the app,
   or the iPhone's language.
