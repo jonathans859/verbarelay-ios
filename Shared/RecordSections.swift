@@ -38,7 +38,7 @@ struct RecordSections: View {
         } header: {
             Text("Transcript").accessibilityAddTraits(.isHeader)
         } footer: {
-            Text(details)
+            Text(record.details)
         }
 
         if summarizing || record.summary != nil {
@@ -77,7 +77,26 @@ struct RecordSections: View {
         return record.text + "\n\nSummary: " + summary
     }
 
-    private var details: String {
+    private func play(from ms: UInt64) {
+        Self.play(audioURL, from: ms)
+    }
+
+    /// A press on a paragraph: plays the recording from there, or pauses it.
+    static func play(_ audioURL: URL?, from ms: UInt64) {
+        guard let audioURL else {
+            Announcer.say("The recording wasn't kept, so it can't be played.")
+            return
+        }
+        if let problem = AudioPlayer.shared.toggle(url: audioURL, fromMs: ms) {
+            Announcer.say(problem)
+        }
+    }
+}
+
+extension TranscriptRecord {
+    /// Language, where it was transcribed, the clean-up and the length, for under the text.
+    var details: String {
+        let record = self
         var items = [Languages.name(record.language)]
         if record.translated { items.append("translated into English") }
         items.append(record.source == .device ? "transcribed on this iPhone" : (record.model ?? "VerbaRelay"))
@@ -89,16 +108,6 @@ struct RecordSections: View {
         }
         items.append(Durations.spoken(ms: record.durationMs))
         return items.joined(separator: ", ")
-    }
-
-    private func play(from ms: UInt64) {
-        guard let audioURL else {
-            Announcer.say("The recording wasn't kept, so it can't be played.")
-            return
-        }
-        if let problem = AudioPlayer.shared.toggle(url: audioURL, fromMs: ms) {
-            Announcer.say(problem)
-        }
     }
 }
 
@@ -117,7 +126,7 @@ private struct PlayButton: View {
 }
 
 /// Its own view, so nothing else rebuilds the menu while it is open.
-private struct SpeedPicker: View {
+struct SpeedPicker: View {
     @State private var rate = AudioPlayer.shared.rate
 
     var body: some View {

@@ -47,7 +47,7 @@ struct TranscriptionView: View {
 
 /// Its own view, so the status updates do not rebuild the rest of the screen (a menu or
 /// focused row nearby would lose VoiceOver focus).
-private struct StatusRow: View {
+struct StatusRow: View {
     let transcription: Transcription
 
     var body: some View {

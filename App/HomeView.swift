@@ -25,7 +25,7 @@ struct HomeView: View {
                     Button {
                         showImporter = true
                     } label: {
-                        Label("Choose an audio file", systemImage: "waveform")
+                        Label("Choose audio files", systemImage: "waveform")
                     }
                     .disabled(!settings.canTranscribe)
                     NavigationLink {
@@ -64,10 +64,26 @@ struct HomeView: View {
                     }
                     .onDisappear { model.busyChanged(false) }
             }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audiovisualContent]) { result in
+            .navigationDestination(item: $model.batch) { batch in
+                BatchView(
+                    batch: batch,
+                    busyFooter: "Keep VerbaRelay open until every recording is transcribed.",
+                    copy: { UIPasteboard.general.string = $0 })
+                    .id(batch.id)
+                    .navigationTitle("\(batch.items.count) recordings")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .onChange(of: batch.isBusy, initial: true) { _, busy in
+                        model.busyChanged(busy)
+                    }
+                    .onDisappear { model.busyChanged(false) }
+            }
+            .fileImporter(
+                isPresented: $showImporter, allowedContentTypes: [.audiovisualContent],
+                allowsMultipleSelection: true
+            ) { result in
                 switch result {
-                case .success(let url):
-                    start(url)
+                case .success(let urls):
+                    start(urls)
                 case .failure:
                     report("The file could not be opened.")
                 }
@@ -79,10 +95,10 @@ struct HomeView: View {
         }
     }
 
-    private func start(_ url: URL) {
+    private func start(_ urls: [URL]) {
         problem = nil
         do {
-            try model.transcribe(picked: url)
+            try model.transcribe(picked: urls)
         } catch {
             report("Enter your server address and API token first.")
         }

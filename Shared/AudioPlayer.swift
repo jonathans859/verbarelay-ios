@@ -45,6 +45,13 @@ final class AudioPlayer: NSObject, AVAudioPlayerDelegate {
         return play(url: url, fromMs: 0)
     }
 
+    /// Magic tap where several recordings are on screen: pauses, or continues the one
+    /// that played last; `fallback` starts when none has played yet.
+    func resumeOrPause(fallback: URL?) -> String? {
+        guard let url = self.url ?? fallback else { return nil }
+        return resumeOrPause(url: url)
+    }
+
     func play(url: URL, fromMs ms: UInt64) -> String? {
         do {
             if self.url != url || player == nil {

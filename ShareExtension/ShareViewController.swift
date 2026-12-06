@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 import VerbaRelayKit
 
-/// The share sheet entry: transcribes the shared recording right here, without opening
-/// the app (an extension cannot open its app reliably).
+/// The share sheet entry: transcribes the shared recordings right here, without opening
+/// the app (an extension cannot open its app reliably). Several recordings are
+/// transcribed one after another on one screen.
 @objc(ShareViewController)
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
@@ -33,6 +34,7 @@ final class ShareViewController: UIViewController {
 final class ShareModel {
     let providers: [NSItemProvider]
     var transcription: Transcription?
+    var batch: TranscriptionBatch?
     var problem: String?
     private var started = false
 
@@ -49,10 +51,29 @@ final class ShareModel {
             Announcer.say(problem ?? "")
             return
         }
-        let transcription = Transcription(settings: settings)
         let providers = self.providers
-        transcription.run { try await AudioFiles.upload(from: providers) }
-        self.transcription = transcription
+        Task {
+            let pending = await AudioFiles.pending(from: providers)
+            if pending.count > 1 {
+                let batch = TranscriptionBatch(settings: settings, pending: pending)
+                batch.start()
+                self.batch = batch
+            } else {
+                // One recording, or none: the single screen says what went wrong.
+                let transcription = Transcription(settings: settings)
+                transcription.run { try await AudioFiles.upload(from: providers) }
+                self.transcription = transcription
+            }
+        }
+    }
+
+    var isBusy: Bool {
+        transcription?.isBusy == true || batch?.isBusy == true
+    }
+
+    func stop() {
+        transcription?.stop()
+        batch?.stop()
     }
 }
 
@@ -63,7 +84,11 @@ struct ShareRootView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let transcription = model.transcription {
+                if let batch = model.batch {
+                    BatchView(
+                        batch: batch,
+                        busyFooter: "Keep this open until every recording is transcribed. Closing it or locking the phone stops the transcription.")
+                } else if let transcription = model.transcription {
                     TranscriptionView(
                         transcription: transcription,
                         busyFooter: "Keep this open until the transcript is complete. Closing it or locking the phone stops the transcription.")
@@ -77,8 +102,8 @@ struct ShareRootView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(model.transcription?.isBusy == true ? "Cancel" : "Done") {
-                        model.transcription?.stop()
+                    Button(model.isBusy ? "Cancel" : "Done") {
+                        model.stop()
                         done()
                     }
                 }

@@ -3,7 +3,7 @@ import Observation
 import UIKit
 import VerbaRelayKit
 
-/// State shared by the screens: the transcription on screen.
+/// State shared by the screens: the transcription or batch on screen.
 @MainActor
 @Observable
 final class AppModel {
@@ -14,16 +14,28 @@ final class AppModel {
         didSet { oldValue?.stop() }
     }
 
+    /// Several recordings on screen; setting it opens their screen.
+    var batch: TranscriptionBatch? {
+        didSet { oldValue?.stop() }
+    }
+
     struct NotConfigured: Error {}
 
-    /// Starts transcribing a picked file and shows the progress.
-    func transcribe(picked url: URL) throws {
+    /// Starts transcribing picked files and shows the progress: one file on its own
+    /// screen, several one after another on one screen.
+    func transcribe(picked urls: [URL]) throws {
         let settings = SettingsStore.load()
         guard settings.canTranscribe else { throw NotConfigured() }
-        let transcription = Transcription(settings: settings)
-        // Copied off the main thread: a file still in iCloud is downloaded first.
-        transcription.run { try await Task.detached { try AudioFiles.upload(fromPicked: url) }.value }
-        self.transcription = transcription
+        let pending = AudioFiles.pending(fromPicked: urls)
+        if pending.count == 1 {
+            let transcription = Transcription(settings: settings)
+            transcription.run(pending[0].load)
+            self.transcription = transcription
+        } else if pending.count > 1 {
+            let batch = TranscriptionBatch(settings: settings, pending: pending)
+            batch.start()
+            self.batch = batch
+        }
     }
 
     /// Keeps the screen on while a job runs: when the phone locks, the app is suspended,

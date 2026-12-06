@@ -31,6 +31,44 @@ enum AudioFiles {
         throw VerbaRelayError(notAudio, code: "no_audio")
     }
 
+    /// A recording that is read only when its turn comes, so a batch doesn't copy every
+    /// file before the first one is transcribed.
+    struct Pending {
+        /// The name to show before the file is read; nil when unknown.
+        let name: String?
+        let load: @MainActor () async throws -> AudioUpload
+    }
+
+    /// Every audio or video file among shared items, in the order they were shared. Links
+    /// to files count only when no file was shared itself, as in `upload(from:)`.
+    static func pending(from providers: [NSItemProvider]) async -> [Pending] {
+        let media: [Pending] = providers.compactMap { provider in
+            guard let type = mediaType(of: provider) else { return nil }
+            return Pending(name: provider.suggestedName) { try await copy(from: provider, type: type) }
+        }
+        if !media.isEmpty { return media }
+        var linked: [Pending] = []
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            if let url = await loadFileURL(provider), let type = UTType(filenameExtension: url.pathExtension),
+               type.conforms(to: .audiovisualContent) {
+                linked.append(Pending(name: url.lastPathComponent) {
+                    try copy(url, type: type, name: url.lastPathComponent)
+                })
+            }
+        }
+        return linked
+    }
+
+    /// Files chosen in the app's file picker, copied off the main thread when their turn
+    /// comes: a file still in iCloud is downloaded first.
+    static func pending(fromPicked urls: [URL]) -> [Pending] {
+        urls.map { url in
+            Pending(name: url.lastPathComponent) {
+                try await Task.detached { try upload(fromPicked: url) }.value
+            }
+        }
+    }
+
     /// Copies a file chosen in the app's file picker.
     static func upload(fromPicked url: URL) throws -> AudioUpload {
         let scoped = url.startAccessingSecurityScopedResource()
