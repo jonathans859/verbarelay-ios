@@ -198,14 +198,39 @@ import FoundationNetworking
 
 // MARK: Reading
 
-@Test func segmentsAreGroupedIntoParagraphs() {
-    let short = (0..<6).map { Segment(startMs: UInt64($0), endMs: 0, text: " Sentence number \($0).") }
-    #expect(Paragraphs.group(short) == [short.map { $0.text.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")])
-    #expect(Paragraphs.group(short, target: 30).count == 3)
-    // No sentence end: the limit still splits it.
-    let runOn = (0..<10).map { _ in Segment(startMs: 0, endMs: 0, text: " and then") }
-    #expect(Paragraphs.group(runOn, target: 10, limit: 30).count == 3)
+@Test func sentencesAreFound() {
+    #expect(Paragraphs.sentences("It costs 3.50 euros. Really?  Yes! See example.com now…")
+        == ["It costs 3.50 euros.", "Really?", "Yes!", "See example.com now…"])
+    #expect(Paragraphs.sentences("no punctuation at all") == ["no punctuation at all"])
+    #expect(Paragraphs.sentences("   ").isEmpty)
+}
+
+@Test func paragraphsAreShort() {
+    // Whisper segments do not follow sentences: one sentence spans two segments here.
+    let segments = [
+        Segment(startMs: 0, endMs: 0, text: " First sentence here. Second one"),
+        Segment(startMs: 0, endMs: 0, text: " goes on. Third."),
+        Segment(startMs: 0, endMs: 0, text: " Fourth sentence."),
+    ]
+    #expect(Paragraphs.group(segments, target: 30, limit: 60)
+        == ["First sentence here. Second one goes on.", "Third. Fourth sentence."])
+    // Everything fits into one short paragraph.
+    #expect(Paragraphs.group(segments) == ["First sentence here. Second one goes on. Third. Fourth sentence."])
     #expect(Paragraphs.group([Segment(startMs: 0, endMs: 0, text: "  ")]).isEmpty)
+}
+
+@Test func paragraphsNeverPassTheLimit() {
+    // Many sentences: no paragraph grows past the limit, none is cut mid-sentence.
+    let sentence = "This sentence is exactly fifty characters long ok."
+    let many = (0..<20).map { _ in Segment(startMs: 0, endMs: 0, text: " " + sentence) }
+    let paragraphs = Paragraphs.group(many)
+    #expect(paragraphs.allSatisfy { $0.count <= 350 && $0.hasSuffix(".") })
+    #expect(paragraphs.joined(separator: " ") == Array(repeating: sentence, count: 20).joined(separator: " "))
+    // No punctuation at all: cut between words.
+    let runOn = (0..<100).map { _ in Segment(startMs: 0, endMs: 0, text: " and then") }
+    let pieces = Paragraphs.group(runOn)
+    #expect(pieces.count == 3)
+    #expect(pieces.allSatisfy { $0.count <= 350 && !$0.hasPrefix(" ") && !$0.hasSuffix(" ") })
 }
 
 @Test func durationsAreSpoken() {
