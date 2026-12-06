@@ -24,6 +24,17 @@ struct SettingsView: View {
                 Text("For example transcribe.example.com:8443. Create a token on the server with: verbarelay-server tokens create iphone. The token is kept in the Keychain on this device.")
             }
             Section {
+                Toggle("Transcribe on this iPhone if the server is unavailable", isOn: $settings.deviceFallback)
+                Toggle("Fix punctuation with Apple Intelligence", isOn: $settings.polish)
+                Toggle("Add a summary with Apple Intelligence", isOn: $settings.summarize)
+                Toggle("Keep transcripts and recordings in History", isOn: $settings.keepHistory)
+            } header: {
+                Text("On this iPhone").accessibilityAddTraits(.isHeader)
+            } footer: {
+                Text(TextPolisher.unavailableReason
+                    ?? "Apple Intelligence and the fallback transcription run on this iPhone; nothing is sent anywhere for them. The fallback uses the language chosen on the start screen, or the iPhone's language.")
+            }
+            Section {
                 Button(testing ? "Testing…" : "Save and test the connection") {
                     Task { await saveAndTest() }
                 }
@@ -48,6 +59,10 @@ struct SettingsView: View {
         var current = SettingsStore.load()
         current.serverURL = settings.serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         current.token = settings.token.trimmingCharacters(in: .whitespacesAndNewlines)
+        current.deviceFallback = settings.deviceFallback
+        current.polish = settings.polish
+        current.summarize = settings.summarize
+        current.keepHistory = settings.keepHistory
         SettingsStore.save(current)
     }
 

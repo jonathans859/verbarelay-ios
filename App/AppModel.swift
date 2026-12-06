@@ -19,10 +19,8 @@ final class AppModel {
     /// Starts transcribing a picked file and shows the progress.
     func transcribe(picked url: URL) throws {
         let settings = SettingsStore.load()
-        guard let config = settings.config else { throw NotConfigured() }
-        let transcription = Transcription(
-            client: VerbaRelayClient(config: config, transport: URLSessionTransport()),
-            options: settings.options)
+        guard settings.canTranscribe else { throw NotConfigured() }
+        let transcription = Transcription(settings: settings)
         // Copied off the main thread: a file still in iCloud is downloaded first.
         transcription.run { try await Task.detached { try AudioFiles.upload(fromPicked: url) }.value }
         self.transcription = transcription

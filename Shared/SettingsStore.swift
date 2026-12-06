@@ -12,6 +12,16 @@ struct AppSettings: Codable, Equatable {
     var language = ""
     /// Translate into English.
     var translate = false
+    /// Transcribe on the phone when the server can't be used.
+    var deviceFallback = true
+    /// Fix punctuation with Apple Intelligence before showing the text.
+    var polish = true
+    /// Add a short summary with Apple Intelligence.
+    var summarize = true
+    /// Keep transcripts and recordings in the history.
+    var keepHistory = true
+    /// Playback speed of recordings.
+    var playbackRate = 1.0
 
     init() {}
 
@@ -21,6 +31,11 @@ struct AppSettings: Codable, Equatable {
         token = try container.decodeIfPresent(String.self, forKey: .token) ?? ""
         language = try container.decodeIfPresent(String.self, forKey: .language) ?? ""
         translate = try container.decodeIfPresent(Bool.self, forKey: .translate) ?? false
+        deviceFallback = try container.decodeIfPresent(Bool.self, forKey: .deviceFallback) ?? true
+        polish = try container.decodeIfPresent(Bool.self, forKey: .polish) ?? true
+        summarize = try container.decodeIfPresent(Bool.self, forKey: .summarize) ?? true
+        keepHistory = try container.decodeIfPresent(Bool.self, forKey: .keepHistory) ?? true
+        playbackRate = try container.decodeIfPresent(Double.self, forKey: .playbackRate) ?? 1.0
     }
 
     var config: ServerConfig? {
@@ -30,6 +45,9 @@ struct AppSettings: Codable, Equatable {
         }
         return ServerConfig(baseURL: url, token: token)
     }
+
+    /// Whether a recording can be transcribed at all: on the server or on the phone.
+    var canTranscribe: Bool { config != nil || deviceFallback }
 
     var options: TranscriptionOptions {
         let code = language.trimmingCharacters(in: .whitespacesAndNewlines)

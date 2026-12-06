@@ -2,8 +2,10 @@ import Foundation
 import Observation
 import VerbaRelayKit
 
-/// One recording on its way through the server: upload, queue, the computers working on
-/// it, live text, and finally the transcript. Used by the app and by the share extension.
+/// One recording on its way to a transcript: on the server (upload, queue, the computers
+/// working on it, live text) or, when the server can't be used, on the phone; then the
+/// punctuation clean-up, the history and the summary. Used by the app and the share
+/// extension.
 @MainActor
 @Observable
 final class Transcription: Identifiable, Hashable {
@@ -12,6 +14,8 @@ final class Transcription: Identifiable, Hashable {
         case uploading
         case queued
         case transcribing
+        case onDevice(String)
+        case polishing(Int, Int)
         case done
         case failed(String)
     }
@@ -31,18 +35,23 @@ final class Transcription: Identifiable, Hashable {
     /// Text as it arrives, in recording order.
     private(set) var live: [LiveSegment] = []
     private(set) var notices: [String] = []
-    private(set) var transcript: Transcript?
-    private(set) var paragraphs: [String] = []
+    /// The finished transcript.
+    private(set) var record: TranscriptRecord?
+    private(set) var paragraphs: [TimedParagraph] = []
+    /// Where the recording can be played from.
+    private(set) var audioURL: URL?
+    private(set) var summarizing = false
     /// Set when the transcript is complete and VoiceOver should move to it.
     private(set) var focusRequest: UUID?
 
-    let client: VerbaRelayClient
-    let options: TranscriptionOptions
+    let settings: AppSettings
+    private let client: VerbaRelayClient?
     private var task: Task<Void, Never>?
+    private var summaryTask: Task<Void, Never>?
 
-    init(client: VerbaRelayClient, options: TranscriptionOptions) {
-        self.client = client
-        self.options = options
+    init(settings: AppSettings) {
+        self.settings = settings
+        client = settings.config.map { VerbaRelayClient(config: $0, transport: URLSessionTransport()) }
     }
 
     nonisolated static func == (lhs: Transcription, rhs: Transcription) -> Bool { lhs === rhs }
@@ -72,9 +81,15 @@ final class Transcription: Identifiable, Hashable {
             let progress = live.isEmpty || parts > 1
                 ? "" : ", \(Durations.spoken(ms: live.map(\.segment.endMs).max() ?? 0)) so far"
             return "Transcribing\(on)\(partsText)\(progress)…"
+        case .onDevice(let text):
+            guard !live.isEmpty, text.hasPrefix("Transcribing") else { return text }
+            let done = Durations.spoken(ms: live.map(\.segment.endMs).max() ?? 0)
+            return "Transcribing on this iPhone, \(done) so far…"
+        case .polishing(let index, let count):
+            return count > 1 ? "Fixing punctuation, part \(index) of \(count)…" : "Fixing punctuation…"
         case .done:
-            guard let transcript else { return "Done." }
-            return "Done. \(transcript.words) words from \(Durations.spoken(ms: transcript.durationMs))."
+            guard let record else { return "Done." }
+            return "Done. \(record.wordCount) words from \(Durations.spoken(ms: record.durationMs))."
         case .failed(let message):
             return message
         }
@@ -84,19 +99,9 @@ final class Transcription: Identifiable, Hashable {
         durationMs.map { ", \(Durations.spoken(ms: $0)) of audio" } ?? ""
     }
 
-    /// Language, model and length of the finished transcript.
-    var details: String? {
-        guard let transcript else { return nil }
-        var items = [Languages.name(transcript.language)]
-        if options.translate { items.append("translated into English") }
-        if let model = transcript.model, !model.isEmpty { items.append(model) }
-        if transcript.parts > 1 { items.append("\(transcript.parts) parts") }
-        return items.joined(separator: ", ")
-    }
-
-    /// Reads the file with `load`, then uploads and follows the job.
+    /// Reads the file with `load`, then transcribes it.
     func run(_ load: @escaping @MainActor () async throws -> AudioUpload) {
-        Announcer.say("Uploading.", queued: false)
+        Announcer.say(client == nil ? "Transcribing on this iPhone." : "Uploading.", queued: false)
         task = Task { [weak self] in
             let upload: AudioUpload
             do {
@@ -105,26 +110,24 @@ final class Transcription: Identifiable, Hashable {
                 self?.fail(Self.message(error))
                 return
             }
-            defer { AudioFiles.remove(upload) }
-            guard let self else { return }
-            if Task.isCancelled {
-                self.fail("Stopped.")
+            guard let self else {
+                AudioFiles.remove(upload)
                 return
             }
-            self.filename = upload.filename
-            self.phase = .uploading
             do {
-                let events = self.client.transcribe(
-                    upload, options: self.options, workDirectory: AudioFiles.workDirectory)
-                for try await event in events {
-                    self.handle(event)
+                try Task.checkCancellation()
+                self.filename = upload.filename
+                var record = try await self.transcribe(upload)
+                if self.settings.polish, TextPolisher.isAvailable, !record.words.isEmpty {
+                    record = try await self.polish(record)
                 }
-                if self.phase != .done {
-                    self.fail(Task.isCancelled ? "Stopped." : "The transcription ended early.")
-                }
+                try Task.checkCancellation()
+                self.finish(record, upload: upload)
             } catch is CancellationError {
+                AudioFiles.remove(upload)
                 self.fail("Stopped.")
             } catch {
+                AudioFiles.remove(upload)
                 self.fail(Self.message(error))
             }
         }
@@ -132,6 +135,74 @@ final class Transcription: Identifiable, Hashable {
 
     func stop() {
         task?.cancel()
+        summaryTask?.cancel()
+    }
+
+    // MARK: Transcribing
+
+    private func transcribe(_ upload: AudioUpload) async throws -> TranscriptRecord {
+        if let client {
+            do {
+                return try await transcribeOnServer(client, upload)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let error as VerbaRelayError where settings.deviceFallback && Self.deviceCanTry(error) {
+                notices.append("\(error.message) This iPhone transcribed the recording instead.")
+                Announcer.say("\(error.message) Transcribing on this iPhone.")
+                live = []
+                peers = [:]
+                return try await transcribeOnDevice(upload)
+            }
+        }
+        guard settings.deviceFallback else {
+            throw VerbaRelayError("Enter your server address and API token first.", code: "not_configured")
+        }
+        return try await transcribeOnDevice(upload)
+    }
+
+    /// Server failures the phone may do better at. A file that can't be read at all is
+    /// unreadable on the phone too.
+    nonisolated static func deviceCanTry(_ error: VerbaRelayError) -> Bool {
+        !["empty", "file", "no_audio"].contains(error.code)
+    }
+
+    private func transcribeOnServer(_ client: VerbaRelayClient, _ upload: AudioUpload) async throws -> TranscriptRecord {
+        phase = .uploading
+        var transcript: Transcript?
+        let events = client.transcribe(upload, options: settings.options, workDirectory: AudioFiles.workDirectory)
+        for try await event in events {
+            if case .done(let result) = event {
+                transcript = result
+            } else {
+                handle(event)
+            }
+        }
+        guard let transcript else {
+            if Task.isCancelled { throw CancellationError() }
+            throw VerbaRelayError("The transcription ended early.", code: "incomplete")
+        }
+        return TranscriptRecord(
+            title: upload.filename, audioFilename: nil, durationMs: transcript.durationMs,
+            language: transcript.language, model: transcript.model, source: .server,
+            translated: settings.translate, words: TimedWord.words(from: transcript.segments),
+            notices: notices + transcript.notices.filter { !notices.contains($0) })
+    }
+
+    private func transcribeOnDevice(_ upload: AudioUpload) async throws -> TranscriptRecord {
+        phase = .onDevice("Transcribing on this iPhone…")
+        if settings.translate {
+            notices.append("Translation into English is only available on the server.")
+        }
+        let result = try await LocalTranscriber.transcribe(
+            upload.fileURL, language: settings.options.language,
+            status: { [weak self] text in self?.phase = .onDevice(text) },
+            segment: { [weak self] segment in self?.live.append(LiveSegment(part: 0, segment: segment)) })
+        try Task.checkCancellation()
+        durationMs = result.durationMs
+        return TranscriptRecord(
+            title: upload.filename, audioFilename: nil, durationMs: result.durationMs,
+            language: result.language, model: nil, source: .device, translated: false,
+            words: TimedWord.words(from: result.segments), notices: notices)
     }
 
     private func handle(_ event: TranscriptionEvent) {
@@ -153,17 +224,69 @@ final class Transcription: Identifiable, Hashable {
             phase = .transcribing
             live.append(LiveSegment(part: part, segment: segment))
             live.sort { ($0.part, $0.segment.startMs) < ($1.part, $1.segment.startMs) }
-        case .done(let transcript):
-            self.transcript = transcript
-            paragraphs = Paragraphs.group(transcript.segments)
-            if paragraphs.isEmpty, !transcript.cleanText.isEmpty { paragraphs = [transcript.cleanText] }
-            notices = transcript.notices
-            phase = .done
-            if paragraphs.isEmpty {
-                Announcer.say("Done. No speech was found in the recording.")
+        case .done:
+            break
+        }
+    }
+
+    // MARK: After transcribing
+
+    private func polish(_ record: TranscriptRecord) async throws -> TranscriptRecord {
+        let chunks = Polishing.chunks(record.words)
+        Announcer.say("Fixing punctuation.")
+        var words: [TimedWord] = []
+        var changed = false
+        for (index, chunk) in chunks.enumerated() {
+            try Task.checkCancellation()
+            phase = .polishing(index + 1, chunks.count)
+            if let cleaned = await TextPolisher.clean(chunk) {
+                words += cleaned
+                changed = true
             } else {
-                // Moving VoiceOver to the text says enough; an announcement would be cut off.
-                focusRequest = UUID()
+                words += chunk
+            }
+        }
+        var result = record
+        result.words = words
+        result.polished = changed
+        return result
+    }
+
+    private func finish(_ record: TranscriptRecord, upload: AudioUpload) {
+        var record = record
+        if settings.keepHistory {
+            record.audioFilename = upload.filename
+            if HistoryStore.add(record, audio: upload.fileURL) {
+                AudioFiles.remove(upload)
+                audioURL = HistoryStore.audioURL(record)
+            } else {
+                record.audioFilename = nil
+                audioURL = upload.fileURL
+            }
+        } else {
+            // Kept in the temporary folder for this session only.
+            audioURL = upload.fileURL
+        }
+        self.record = record
+        paragraphs = record.paragraphs
+        phase = .done
+        if paragraphs.isEmpty {
+            Announcer.say("Done. No speech was found in the recording.")
+            return
+        }
+        // Moving VoiceOver to the text says enough; an announcement would be cut off.
+        focusRequest = UUID()
+        if settings.summarize, TextPolisher.isAvailable {
+            summarizing = true
+            let words = record.words
+            let keep = settings.keepHistory
+            summaryTask = Task { [weak self] in
+                let summary = await TextPolisher.summarize(words)
+                guard let self else { return }
+                self.summarizing = false
+                guard let summary, !Task.isCancelled, self.record != nil else { return }
+                self.record?.summary = summary
+                if keep, let record = self.record { HistoryStore.update(record) }
             }
         }
     }

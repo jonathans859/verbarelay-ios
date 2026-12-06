@@ -1,0 +1,86 @@
+import Foundation
+import FoundationModels
+import VerbaRelayKit
+
+/// Fixes punctuation and writes summaries with Apple Intelligence's on-device model.
+/// Every failure (unsupported language, a refusal, a full context) leaves the text as it
+/// was: clean-up and summary are extras, never a reason to lose a transcript.
+enum TextPolisher {
+    /// Transforming the user's own text, so the permissive guardrails: a transcript about
+    /// anything sensitive should still get its commas.
+    static var model: SystemLanguageModel {
+        SystemLanguageModel(guardrails: .permissiveContentTransformations)
+    }
+
+    static var isAvailable: Bool {
+        if case .available = SystemLanguageModel.default.availability { return true }
+        return false
+    }
+
+    /// Why Apple Intelligence can't be used, as a sentence; nil when it can.
+    static var unavailableReason: String? {
+        switch SystemLanguageModel.default.availability {
+        case .available:
+            return nil
+        case .unavailable(let reason):
+            switch reason {
+            case .deviceNotEligible:
+                return "This iPhone doesn't support Apple Intelligence, so the text is shown as the transcription delivered it."
+            case .appleIntelligenceNotEnabled:
+                return "Turn on Apple Intelligence in the Settings app to fix punctuation and get summaries."
+            case .modelNotReady:
+                return "Apple Intelligence is still getting ready on this iPhone. Try again later."
+            @unknown default:
+                return "Apple Intelligence isn't available right now."
+            }
+        @unknown default:
+            return "Apple Intelligence isn't available right now."
+        }
+    }
+
+    /// The piece with fixed punctuation and its word times, or nil to keep it as it was.
+    static func clean(_ words: ArraySlice<TimedWord>) async -> [TimedWord]? {
+        let original = TimedParagraph(words: words).text
+        guard !original.isEmpty else { return nil }
+        // A new session per piece: the context stays small and pieces don't influence
+        // each other.
+        let session = LanguageModelSession(model: model, instructions: Polishing.cleanupInstructions)
+        do {
+            let response = try await session.respond(
+                to: Polishing.cleanupPrompt(original), options: GenerationOptions(temperature: 0))
+            let cleaned = response.content
+            guard Polishing.accept(original: original, cleaned: cleaned) else { return nil }
+            return Polishing.align(cleaned: cleaned, to: words)
+        } catch {
+            return nil
+        }
+    }
+
+    /// A short summary, or nil when none could be written. Long transcripts are summarized
+    /// in parts first, then the parts' summaries are combined.
+    static func summarize(_ words: [TimedWord]) async -> String? {
+        let parts = Polishing.chunks(words, target: 4000, limit: 5000).map { TimedParagraph(words: $0).text }
+        guard !parts.isEmpty else { return nil }
+        var summaries: [String] = []
+        for part in parts {
+            if Task.isCancelled { return nil }
+            guard let summary = await respond(Polishing.summaryInstructions, Polishing.summaryPrompt(part)) else {
+                return nil
+            }
+            summaries.append(summary)
+        }
+        if summaries.count == 1 { return summaries[0] }
+        return await respond(Polishing.summaryInstructions, Polishing.combinePrompt(summaries))
+    }
+
+    private static func respond(_ instructions: String, _ prompt: String) async -> String? {
+        let session = LanguageModelSession(model: model, instructions: instructions)
+        do {
+            let text = try await session.respond(to: prompt).content
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : text
+        } catch {
+            return nil
+        }
+    }
+}

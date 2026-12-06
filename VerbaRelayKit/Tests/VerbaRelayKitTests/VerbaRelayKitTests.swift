@@ -198,11 +198,78 @@ import FoundationNetworking
 
 // MARK: Reading
 
-@Test func sentencesAreFound() {
-    #expect(Paragraphs.sentences("It costs 3.50 euros. Really?  Yes! See example.com now…")
-        == ["It costs 3.50 euros.", "Really?", "Yes!", "See example.com now…"])
-    #expect(Paragraphs.sentences("no punctuation at all") == ["no punctuation at all"])
-    #expect(Paragraphs.sentences("   ").isEmpty)
+// MARK: Timing
+
+@Test func wordTimesAreEstimatedInsideSegments() {
+    let words = TimedWord.words(from: [
+        Segment(startMs: 1000, endMs: 2000, text: " Hello world"),
+        Segment(startMs: 2000, endMs: 4000, text: " Again."),
+    ])
+    #expect(words.map(\.text) == ["Hello", "world", "Again."])
+    // " Hello world" is 12 characters: "Hello" starts at 1, "world" at 7.
+    #expect(words.map(\.startMs) == [1083, 1583, 2285])
+    #expect(!words[0].endsSentence)
+    #expect(words[2].endsSentence)
+    #expect(TimedWord(text: "done.\"", startMs: 0).endsSentence)
+}
+
+@Test func paragraphTimesFollowTheWords() {
+    let words = [
+        TimedWord(text: "Grüße", startMs: 100), TimedWord(text: "an", startMs: 500),
+        TimedWord(text: "alle.", startMs: 900),
+    ]
+    let paragraph = TimedParagraph(words: words[...])
+    #expect(paragraph.text == "Grüße an alle.")
+    #expect(paragraph.anchors.map(\.location) == [0, 6, 9])
+    #expect(paragraph.time(at: 0) == 100)
+    #expect(paragraph.time(at: 7) == 500)
+    #expect(paragraph.time(at: 13) == 900)
+    #expect(paragraph.startMs == 100)
+}
+
+// MARK: Clean-up
+
+@Test func cleanupMayOnlyFixPunctuation() {
+    let original = "hello how are you i am fine thanks"
+    #expect(Polishing.accept(original: original, cleaned: "Hello, how are you? I am fine, thanks."))
+    #expect(!Polishing.accept(original: original, cleaned: "Hi! How's it going? Great."))
+    #expect(!Polishing.accept(original: original, cleaned: "  "))
+    #expect(Polishing.similarity(original: "a b c d", cleaned: "a b c d") == 1)
+}
+
+@Test func cleanedWordsKeepTheirTimes() {
+    let original = [
+        TimedWord(text: "hello", startMs: 0), TimedWord(text: "how", startMs: 400),
+        TimedWord(text: "are", startMs: 600), TimedWord(text: "you", startMs: 800),
+    ]
+    let aligned = Polishing.align(cleaned: "Hello, how are you?", to: original[...])
+    #expect(aligned == [
+        TimedWord(text: "Hello,", startMs: 0), TimedWord(text: "how", startMs: 400),
+        TimedWord(text: "are", startMs: 600), TimedWord(text: "you?", startMs: 800),
+    ])
+    // A word the model split takes the time of the word before.
+    let split = Polishing.align(cleaned: "hello how a re you", to: original[...])
+    #expect(split.map(\.startMs) == [0, 400, 400, 400, 800])
+}
+
+@Test func cleanupChunksStayBelowTheLimit() {
+    let sentence = (0..<9).map { TimedWord(text: "word\($0)", startMs: 0) } + [TimedWord(text: "end.", startMs: 0)]
+    let words = Array(repeating: sentence, count: 40).flatMap { $0 }
+    let chunks = Polishing.chunks(words)
+    #expect(chunks.allSatisfy { TimedParagraph(words: $0).text.count <= 1200 })
+    #expect(chunks.allSatisfy { $0.last?.endsSentence == true })
+    #expect(chunks.map(\.count).reduce(0, +) == words.count)
+}
+
+@Test func recordsSurviveSaving() throws {
+    let record = TranscriptRecord(
+        title: "Memo.m4a", audioFilename: "Memo.m4a", durationMs: 5000, language: "de",
+        model: "large-v3-turbo", source: .server, translated: false,
+        words: [TimedWord(text: "Hallo.", startMs: 0)], polished: true, summary: "Ein Gruß.")
+    let data = try JSONEncoder().encode(record)
+    #expect(try JSONDecoder().decode(TranscriptRecord.self, from: data) == record)
+    #expect(record.text == "Hallo.")
+    #expect(record.paragraphs.map(\.text) == ["Hallo."])
 }
 
 @Test func paragraphsAreShort() {
