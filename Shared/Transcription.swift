@@ -184,15 +184,12 @@ final class Transcription: Identifiable, Hashable {
         return TranscriptRecord(
             title: upload.filename, audioFilename: nil, durationMs: transcript.durationMs,
             language: transcript.language, model: transcript.model, source: .server,
-            translated: settings.translate, words: TimedWord.words(from: transcript.segments),
+            translated: false, words: TimedWord.words(from: transcript.segments),
             notices: notices + transcript.notices.filter { !notices.contains($0) })
     }
 
     private func transcribeOnDevice(_ upload: AudioUpload) async throws -> TranscriptRecord {
         phase = .onDevice("Transcribing on this iPhone…")
-        if settings.translate {
-            notices.append("Translation into English is only available on the server.")
-        }
         let result = try await LocalTranscriber.transcribe(
             AudioFiles.playable(upload.fileURL), language: settings.options.language,
             status: { [weak self] text in self?.phase = .onDevice(text) },

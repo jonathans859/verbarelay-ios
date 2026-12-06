@@ -10,8 +10,6 @@ struct AppSettings: Codable, Equatable {
     var token = ""
     /// Language code such as "de"; empty detects the language.
     var language = ""
-    /// Translate into English.
-    var translate = false
     /// Transcribe on the phone when the server can't be used.
     var deviceFallback = true
     /// Fix punctuation with Apple Intelligence before showing the text.
@@ -30,7 +28,6 @@ struct AppSettings: Codable, Equatable {
         serverURL = try container.decodeIfPresent(String.self, forKey: .serverURL) ?? ""
         token = try container.decodeIfPresent(String.self, forKey: .token) ?? ""
         language = try container.decodeIfPresent(String.self, forKey: .language) ?? ""
-        translate = try container.decodeIfPresent(Bool.self, forKey: .translate) ?? false
         deviceFallback = try container.decodeIfPresent(Bool.self, forKey: .deviceFallback) ?? true
         polish = try container.decodeIfPresent(Bool.self, forKey: .polish) ?? true
         summarize = try container.decodeIfPresent(Bool.self, forKey: .summarize) ?? true
@@ -51,7 +48,7 @@ struct AppSettings: Codable, Equatable {
 
     var options: TranscriptionOptions {
         let code = language.trimmingCharacters(in: .whitespacesAndNewlines)
-        return TranscriptionOptions(language: code.isEmpty ? nil : code, translate: translate)
+        return TranscriptionOptions(language: code.isEmpty ? nil : code)
     }
 }
 
