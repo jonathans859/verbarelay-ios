@@ -194,7 +194,7 @@ final class Transcription: Identifiable, Hashable {
             notices.append("Translation into English is only available on the server.")
         }
         let result = try await LocalTranscriber.transcribe(
-            upload.fileURL, language: settings.options.language,
+            AudioFiles.playable(upload.fileURL), language: settings.options.language,
             status: { [weak self] text in self?.phase = .onDevice(text) },
             segment: { [weak self] segment in self?.live.append(LiveSegment(part: 0, segment: segment)) })
         try Task.checkCancellation()
@@ -254,18 +254,20 @@ final class Transcription: Identifiable, Hashable {
 
     private func finish(_ record: TranscriptRecord, upload: AudioUpload) {
         var record = record
+        // A voice message is kept as CAF: the Ogg original can't be played on the iPhone.
+        let audio = AudioFiles.playable(upload.fileURL)
         if settings.keepHistory {
-            record.audioFilename = upload.filename
-            if HistoryStore.add(record, audio: upload.fileURL) {
+            record.audioFilename = audio.lastPathComponent
+            if HistoryStore.add(record, audio: audio) {
                 AudioFiles.remove(upload)
                 audioURL = HistoryStore.audioURL(record)
             } else {
                 record.audioFilename = nil
-                audioURL = upload.fileURL
+                audioURL = audio
             }
         } else {
             // Kept in the temporary folder for this session only.
-            audioURL = upload.fileURL
+            audioURL = audio
         }
         self.record = record
         paragraphs = record.paragraphs

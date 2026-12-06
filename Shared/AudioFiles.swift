@@ -93,6 +93,24 @@ enum AudioFiles {
             mimeType: type.preferredMIMEType ?? "application/octet-stream")
     }
 
+    /// A file iOS can play and transcribe. Opus voice messages (WhatsApp, Telegram, Signal)
+    /// come in an Ogg container that iOS can't open; they are rewrapped as CAF next to the
+    /// original, without re-encoding. Anything else, or a file that can't be converted, is
+    /// returned as it is.
+    static func playable(_ url: URL) -> URL {
+        let caf = url.deletingPathExtension().appendingPathExtension("caf")
+        if FileManager.default.fileExists(atPath: caf.path) { return caf }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return url }
+        let start = try? handle.read(upToCount: 4)
+        try? handle.close()
+        guard let start, OggOpus.isOgg(start),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              let converted = try? OggOpus.caf(fromOgg: data),
+              (try? converted.write(to: caf, options: .atomic)) != nil
+        else { return url }
+        return caf
+    }
+
     /// Removes an upload's copy once it is no longer needed.
     static func remove(_ upload: AudioUpload) {
         try? FileManager.default.removeItem(at: upload.fileURL.deletingLastPathComponent())

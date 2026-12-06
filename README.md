@@ -15,6 +15,19 @@ self-hosted transcription service that runs Whisper on the computers you already
   paragraphs so you can move through it piece by piece. Copy or share it with one tap.
 - Choose the language or let the server detect it, and optionally translate into
   English.
+- When the server is unavailable or not set up, the iPhone transcribes the recording
+  itself with Apple's speech model (iOS 26). It uses the language chosen in the app,
+  or the iPhone's language.
+- Apple Intelligence fixes punctuation and capitalisation before the text is shown. It
+  never changes the words: only punctuation and case are taken from its answer. A short
+  summary follows below the transcript.
+- History of every transcript and its recording, including those from the share sheet.
+- Playback from any point: each paragraph has VoiceOver rotors for words, sentences and
+  lines; a double tap plays from there, again pauses. Magic tap pauses or continues,
+  and the speed goes up to double.
+- Voice messages from WhatsApp, Telegram and Signal (Opus in Ogg) are rewrapped as CAF
+  on arrival, without re-encoding, so they can be played back and transcribed on the
+  iPhone too.
 
 Keep the share sheet or the app open until the transcript is done. Closing it or
 locking the phone ends the connection, and the server then stops the job. The app
@@ -34,7 +47,8 @@ The address must use https.
 ## Layout
 
 - `VerbaRelayKit/`: Swift package with the server client, server-sent events parser,
-  the upload body writer (streams large files from disk) and paragraph grouping. No
+  the upload body writer (streams large files from disk), paragraph grouping, word
+  times, the punctuation transfer and the Ogg Opus to CAF converter. No
   Apple-only frameworks except the URLSession transport, so it builds and tests on
   Linux and Windows.
 - `Shared/`: code used by both the app and the share extension (settings, the
