@@ -6,7 +6,9 @@ name: VerbaRelay
 options:
   bundleIdPrefix: com.jonathan859
   deploymentTarget:
-    iOS: "18.0"
+    # iOS 26: Apple's on-device speech model (SpeechAnalyzer) and Apple Intelligence
+    # (FoundationModels) start there.
+    iOS: "26.0"
   createIntermediateGroups: true
   generateEmptyDirectories: false
 
@@ -54,6 +56,10 @@ targets:
         # extension can read them (see the swift-share-extensions skill).
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.jonathan859.verbarelay.shared
+        # The history lives in the group container, so the share extension adds to it.
+        # The group has to be registered on the developer portal: Apple's API can't.
+        com.apple.security.application-groups:
+          - group.com.jonathan859.verbarelay
     info:
       path: App/Info.plist
       properties:
@@ -73,6 +79,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        NSSpeechRecognitionUsageDescription: When your VerbaRelay server is unavailable, recordings are transcribed on this iPhone with Apple's speech model.
         # Teaches iOS the Opus and Ogg file extensions (WhatsApp and Telegram voice
         # messages) as audio, so those files can match the share extension. Ignored
         # where iOS already knows the type.
@@ -112,10 +119,13 @@ targets:
       properties:
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.jonathan859.verbarelay.shared
+        com.apple.security.application-groups:
+          - group.com.jonathan859.verbarelay
     info:
       path: ShareExtension/Info.plist
       properties:
         CFBundleDisplayName: VerbaRelay
+        NSSpeechRecognitionUsageDescription: When your VerbaRelay server is unavailable, recordings are transcribed on this iPhone with Apple's speech model.
         # Must match the app's, or the upload gets ITMS-90473.
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

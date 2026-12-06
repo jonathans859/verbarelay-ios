@@ -4,68 +4,52 @@ import Foundation
 /// transcript can be swiped through a few sentences at a time instead of being read as
 /// a wall of text.
 public enum Paragraphs {
-    /// A paragraph ends after the sentence that brings it to `target` characters. It never
-    /// grows past `limit`: then it ends before the next sentence, and a single sentence
-    /// longer than that (Whisper sometimes writes no punctuation at all) is cut between words.
+    /// Groups words into runs of at most `limit` characters. A run ends after the sentence
+    /// that brings it to `target` characters. When the next word would pass `limit`, the run
+    /// ends at its last sentence end and the unfinished sentence moves on; a run with no
+    /// sentence end at all (Whisper sometimes writes no punctuation) is cut between words.
+    public static func groups(_ words: [TimedWord], target: Int, limit: Int) -> [Range<Int>] {
+        var groups: [Range<Int>] = []
+        var start = 0
+        var length = 0
+        var lastSentenceEnd: Int?
+        var index = 0
+        while index < words.count {
+            let word = words[index]
+            let added = (length == 0 ? 0 : 1) + word.text.count
+            if length > 0, length + added > limit {
+                let end = (lastSentenceEnd ?? (index - 1)) + 1
+                groups.append(start..<end)
+                start = end
+                lastSentenceEnd = nil
+                length = 0
+                // Re-measure what moved on.
+                index = start
+                continue
+            }
+            length += added
+            if word.endsSentence {
+                lastSentenceEnd = index
+                if length >= target {
+                    groups.append(start..<(index + 1))
+                    start = index + 1
+                    lastSentenceEnd = nil
+                    length = 0
+                }
+            }
+            index += 1
+        }
+        if start < words.count { groups.append(start..<words.count) }
+        return groups
+    }
+
+    /// The paragraphs shown on screen.
+    public static func build(_ words: [TimedWord], target: Int = 150, limit: Int = 350) -> [TimedParagraph] {
+        groups(words, target: target, limit: limit).map { TimedParagraph(words: words[$0]) }
+    }
+
+    /// The paragraph texts of `segments`.
     public static func group(_ segments: [Segment], target: Int = 150, limit: Int = 350) -> [String] {
-        let text = segments
-            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-        var paragraphs: [String] = []
-        var current = ""
-        for sentence in sentences(text).flatMap({ cut($0, limit: limit) }) {
-            if !current.isEmpty, current.count + 1 + sentence.count > limit {
-                paragraphs.append(current)
-                current = ""
-            }
-            current += current.isEmpty ? sentence : " " + sentence
-            if current.count >= target {
-                paragraphs.append(current)
-                current = ""
-            }
-        }
-        if !current.isEmpty { paragraphs.append(current) }
-        return paragraphs
-    }
-
-    /// Sentences end at . ! ? or … followed by white space. A decimal point or a dot
-    /// inside a name is not followed by a space, so it does not end one.
-    static func sentences(_ text: String) -> [String] {
-        var result: [String] = []
-        var current = ""
-        var previous: Character?
-        for character in text {
-            if character.isWhitespace, let previous, ".!?…".contains(previous) {
-                append(&current, to: &result)
-            } else {
-                current.append(character)
-            }
-            previous = character
-        }
-        append(&current, to: &result)
-        return result
-    }
-
-    private static func append(_ current: inout String, to result: inout [String]) {
-        let trimmed = current.trimmingCharacters(in: .whitespaces)
-        if !trimmed.isEmpty { result.append(trimmed) }
-        current = ""
-    }
-
-    /// Cuts a sentence longer than `limit` into pieces, between words.
-    static func cut(_ sentence: String, limit: Int) -> [String] {
-        guard sentence.count > limit else { return [sentence] }
-        var pieces: [String] = []
-        var current = ""
-        for word in sentence.split(separator: " ") {
-            if !current.isEmpty, current.count + 1 + word.count > limit {
-                pieces.append(current)
-                current = ""
-            }
-            current += current.isEmpty ? String(word) : " " + word
-        }
-        if !current.isEmpty { pieces.append(current) }
-        return pieces
+        build(TimedWord.words(from: segments), target: target, limit: limit).map(\.text)
     }
 }

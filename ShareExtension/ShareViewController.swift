@@ -44,14 +44,12 @@ final class ShareModel {
         guard !started else { return }
         started = true
         let settings = SettingsStore.load()
-        guard let config = settings.config else {
+        guard settings.canTranscribe else {
             problem = "Open the VerbaRelay app and enter the server address and API token first."
             Announcer.say(problem ?? "")
             return
         }
-        let transcription = Transcription(
-            client: VerbaRelayClient(config: config, transport: URLSessionTransport()),
-            options: settings.options)
+        let transcription = Transcription(settings: settings)
         let providers = self.providers
         transcription.run { try await AudioFiles.upload(from: providers) }
         self.transcription = transcription

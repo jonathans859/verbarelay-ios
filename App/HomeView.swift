@@ -15,7 +15,9 @@ struct HomeView: View {
             Form {
                 if settings.config == nil {
                     Section {
-                        Text("Enter your server address and API token first.")
+                        Text(settings.deviceFallback
+                            ? "No server is set up, so recordings are transcribed on this iPhone. Enter your server address and API token to use VerbaRelay."
+                            : "Enter your server address and API token first.")
                         Button("Open settings") { showSettings = true }
                     }
                 }
@@ -25,7 +27,12 @@ struct HomeView: View {
                     } label: {
                         Label("Choose an audio file", systemImage: "waveform")
                     }
-                    .disabled(settings.config == nil)
+                    .disabled(!settings.canTranscribe)
+                    NavigationLink {
+                        HistoryView()
+                    } label: {
+                        Label("History", systemImage: "clock")
+                    }
                 } footer: {
                     Text("From Voice Memos, WhatsApp or any other app: Share, then VerbaRelay.")
                 }
