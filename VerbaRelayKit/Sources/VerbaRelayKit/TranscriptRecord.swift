@@ -24,13 +24,17 @@ public struct TranscriptRecord: Codable, Identifiable, Equatable, Sendable {
     public var words: [TimedWord]
     /// Whether the punctuation was fixed by the language model.
     public var polished: Bool
+    /// The words exactly as transcribed, kept when the clean-up changed anything, so both
+    /// versions of one run can be compared.
+    public var transcribedWords: [TimedWord]?
     public var summary: String?
     public var notices: [String]
 
     public init(
         id: UUID = UUID(), createdAt: Date = Date(), title: String, audioFilename: String?,
         durationMs: UInt64, language: String, model: String?, source: Source, translated: Bool,
-        words: [TimedWord], polished: Bool = false, summary: String? = nil, notices: [String] = []
+        words: [TimedWord], polished: Bool = false, transcribedWords: [TimedWord]? = nil,
+        summary: String? = nil, notices: [String] = []
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -43,6 +47,7 @@ public struct TranscriptRecord: Codable, Identifiable, Equatable, Sendable {
         self.translated = translated
         self.words = words
         self.polished = polished
+        self.transcribedWords = transcribedWords
         self.summary = summary
         self.notices = notices
     }
@@ -52,4 +57,9 @@ public struct TranscriptRecord: Codable, Identifiable, Equatable, Sendable {
     public var paragraphs: [TimedParagraph] { Paragraphs.build(words) }
 
     public var wordCount: Int { words.count }
+
+    /// How many words the clean-up changed beyond punctuation and case; 0 without clean-up.
+    public var changedWordCount: Int {
+        transcribedWords.map { Polishing.changedWords(original: $0, polished: words) } ?? 0
+    }
 }

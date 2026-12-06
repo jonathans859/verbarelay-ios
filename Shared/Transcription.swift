@@ -249,6 +249,7 @@ final class Transcription: Identifiable, Hashable {
         var result = record
         result.words = words
         result.polished = changed
+        if changed { result.transcribedWords = record.words }
         return result
     }
 
