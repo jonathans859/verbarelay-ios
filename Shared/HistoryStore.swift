@@ -66,10 +66,11 @@ enum HistoryStore {
         try? FileManager.default.removeItem(at: folder(id))
     }
 
-    /// The saved recording, if it was kept and still exists.
+    /// The saved recording, if it was kept and still exists. Voice messages saved before
+    /// they were converted on arrival get a playable copy the first time.
     static func audioURL(_ record: TranscriptRecord) -> URL? {
         guard let name = record.audioFilename else { return nil }
         let url = folder(record.id).appendingPathComponent(name)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        return FileManager.default.fileExists(atPath: url.path) ? AudioFiles.playable(url) : nil
     }
 }
