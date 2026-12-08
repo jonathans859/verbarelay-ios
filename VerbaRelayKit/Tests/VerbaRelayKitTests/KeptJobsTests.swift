@@ -25,6 +25,24 @@ private let jobID = UUID(uuidString: "0B9C7E57-5D2A-4C1E-9F00-8D7A1B2C3D4E")!
     #expect(request.value(forHTTPHeaderField: "Content-Length") == String(body.utf8.count))
 }
 
+@Test func aChosenComputerIsPreferredOrRequired() {
+    func fields(_ options: TranscriptionOptions) -> [String] {
+        VerbaRelayClient.fields(options, stream: false).map { "\($0.name)=\($0.value)" }
+    }
+    #expect(fields(.init(language: "de")) == ["language=de"])
+    #expect(fields(.init(peer: "7f3c")) == ["peer=7f3c", "peer_mode=prefer"])
+    #expect(fields(.init(peer: "7f3c", peerFallback: false)) == ["peer=7f3c", "peer_mode=require"])
+    #expect(fields(.init(peer: "  ")) == [])
+}
+
+@Test func peersCarryTheirIDs() throws {
+    let json = #"{"version":"0.1.0","peers":[{"id":"7f3c","name":"desk","accelerator":"cuda","backend":"cuda","working":false}]}"#
+    let status = try EventDecoding.decoder.decode(ServerStatus.self, from: Data(json.utf8))
+    #expect(status.peers.first?.id == "7f3c")
+    let old = #"{"version":"0.1.0","peers":[{"name":"desk","working":true}]}"#
+    #expect(try EventDecoding.decoder.decode(ServerStatus.self, from: Data(old.utf8)).peers.first?.id == nil)
+}
+
 @Test func resultAndStopRequestsNameTheJob() throws {
     let (client, _, _) = try setUp(FakeTransport(status: 200, body: ""))
     let path = "https://vr.example.com/api/v1/transcriptions/\(jobID.uuidString)"

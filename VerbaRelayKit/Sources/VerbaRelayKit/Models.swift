@@ -121,10 +121,18 @@ public struct TranscriptionOptions: Equatable, Sendable {
     public var language: String?
     /// Translate into English.
     public var translate: Bool
+    /// The id of the computer that should transcribe; nil lets the server choose. Needs
+    /// `allow_peer_selection` on the server, which otherwise ignores it with a notice.
+    public var peer: String?
+    /// With `peer`: use another computer when that one is busy, offline or declines,
+    /// instead of failing.
+    public var peerFallback: Bool
 
-    public init(language: String? = nil, translate: Bool = false) {
+    public init(language: String? = nil, translate: Bool = false, peer: String? = nil, peerFallback: Bool = true) {
         self.language = language
         self.translate = translate
+        self.peer = peer
+        self.peerFallback = peerFallback
     }
 }
 
@@ -145,6 +153,8 @@ public struct AudioUpload: Equatable, Sendable {
 /// The server's `GET /api/v1/status`, as far as the app shows it.
 public struct ServerStatus: Decodable, Equatable, Sendable {
     public struct Peer: Decodable, Equatable, Sendable {
+        /// Stable across renames; older servers may not send it.
+        public var id: String?
         public var name: String
         public var accelerator: String?
         public var backend: String?

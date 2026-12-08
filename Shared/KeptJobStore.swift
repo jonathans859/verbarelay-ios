@@ -33,6 +33,9 @@ struct KeptJob: Codable, Equatable {
     // The settings that matter after the transcript arrives. The token stays in the
     // Keychain: this file is not protected like it.
     var language: String?
+    /// The chosen computer (optional, for jobs written before there was a choice).
+    var peer: String?
+    var peerFallback: Bool?
     var polish: Bool
     var summarize: Bool
     var keepHistory: Bool
@@ -42,6 +45,10 @@ struct KeptJob: Codable, Equatable {
     var bodyURL: URL { KeptJobStore.folder(id).appendingPathComponent("body.multipart") }
 
     var upload: AudioUpload { AudioUpload(fileURL: audioURL, filename: filename, mimeType: mimeType) }
+
+    var options: TranscriptionOptions {
+        TranscriptionOptions(language: language, peer: peer, peerFallback: peerFallback ?? true)
+    }
 }
 
 enum KeptJobStore {
@@ -80,7 +87,8 @@ enum KeptJobStore {
         }
         let job = KeptJob(
             id: id, filename: upload.filename, mimeType: upload.mimeType, audioName: audioName,
-            session: session, language: settings.options.language, polish: settings.polish,
+            session: session, language: settings.options.language, peer: settings.options.peer,
+            peerFallback: settings.peerFallback, polish: settings.polish,
             summarize: settings.summarize, keepHistory: settings.keepHistory,
             deviceFallback: settings.deviceFallback)
         try save(job)

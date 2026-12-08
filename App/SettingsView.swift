@@ -6,6 +6,8 @@ struct SettingsView: View {
     @State private var settings = SettingsStore.load()
     @State private var status: String?
     @State private var testing = false
+    /// The server's computers, from its status; nil until it answered.
+    @State private var peers: [ServerStatus.Peer]?
 
     var body: some View {
         Form {
@@ -22,6 +24,18 @@ struct SettingsView: View {
                 Text("Server").accessibilityAddTraits(.isHeader)
             } footer: {
                 Text("For example transcribe.example.com:8443. Create a token on the server with: verbarelay-server tokens create iphone. The token is kept in the Keychain on this device.")
+            }
+            Section {
+                ComputerPicker(settings: $settings, peers: peers)
+                if !settings.peerID.isEmpty {
+                    Toggle("Use another computer if it's busy or offline", isOn: $settings.peerFallback)
+                }
+            } header: {
+                Text("Computer").accessibilityAddTraits(.isHeader)
+            } footer: {
+                Text(peers == nil
+                    ? "The list of computers appears once the server answers. Choosing one needs allow_peer_selection = true on the server; otherwise the server chooses and the transcript says so."
+                    : "Choosing one needs allow_peer_selection = true on the server; otherwise the server chooses and the transcript says so.")
             }
             Section {
                 Toggle("Transcribe on this iPhone if the server is unavailable", isOn: $settings.deviceFallback)
@@ -45,6 +59,7 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .task { await loadPeers() }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") {
@@ -63,6 +78,9 @@ struct SettingsView: View {
         current.polish = settings.polish
         current.summarize = settings.summarize
         current.keepHistory = settings.keepHistory
+        current.peerID = settings.peerID
+        current.peerName = settings.peerName
+        current.peerFallback = settings.peerFallback
         SettingsStore.save(current)
     }
 
@@ -83,14 +101,52 @@ struct SettingsView: View {
         defer { testing = false }
         let client = VerbaRelayClient(config: config, transport: URLSessionTransport())
         do {
-            report(try await client.status().summary)
+            let answer = try await client.status()
+            peers = answer.peers
+            report(answer.summary)
         } catch {
             report(Transcription.message(error))
         }
     }
 
+    /// Quietly, when Settings opens with a server already set up.
+    private func loadPeers() async {
+        guard let config = SettingsStore.load().config else { return }
+        let client = VerbaRelayClient(config: config, transport: URLSessionTransport())
+        peers = try? await client.status().peers
+    }
+
     private func report(_ message: String) {
         status = message
         Announcer.say(message, queued: false)
+    }
+}
+
+/// Which of the server's computers transcribes. Its own view, so status updates elsewhere
+/// don't rebuild the menu while it is open.
+private struct ComputerPicker: View {
+    @Binding var settings: AppSettings
+    let peers: [ServerStatus.Peer]?
+
+    /// Computers the server listed with an id (older servers send none: nothing to choose).
+    private var choices: [(id: String, name: String)] {
+        (peers ?? []).compactMap { peer in peer.id.map { ($0, peer.name) } }
+    }
+
+    var body: some View {
+        Picker("Computer", selection: $settings.peerID) {
+            Text("Any computer").tag("")
+            ForEach(choices, id: \.id) { choice in
+                Text(choice.name).tag(choice.id)
+            }
+            // The saved one, while the server doesn't list it.
+            if !settings.peerID.isEmpty, !choices.contains(where: { $0.id == settings.peerID }) {
+                Text(peers == nil ? settings.peerName : "\(settings.peerName) (offline)").tag(settings.peerID)
+            }
+        }
+        .pickerStyle(.menu)
+        .onChange(of: settings.peerID) { _, id in
+            settings.peerName = choices.first { $0.id == id }?.name ?? (id.isEmpty ? "" : settings.peerName)
+        }
     }
 }

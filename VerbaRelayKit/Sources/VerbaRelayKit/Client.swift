@@ -121,6 +121,10 @@ public struct VerbaRelayClient: Sendable {
             fields.append(("language", language))
         }
         if options.translate { fields.append(("translate", "true")) }
+        if let peer = options.peer?.trimmingCharacters(in: .whitespaces), !peer.isEmpty {
+            fields.append(("peer", peer))
+            fields.append(("peer_mode", options.peerFallback ? "prefer" : "require"))
+        }
         return fields
     }
 

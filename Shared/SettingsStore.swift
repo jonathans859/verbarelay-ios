@@ -20,6 +20,12 @@ struct AppSettings: Codable, Equatable {
     var keepHistory = true
     /// Playback speed of recordings.
     var playbackRate = 1.0
+    /// The server computer that should transcribe (its id); empty lets the server choose.
+    var peerID = ""
+    /// That computer's name, to show it while it is offline.
+    var peerName = ""
+    /// Use another computer when the chosen one is busy or offline.
+    var peerFallback = true
 
     init() {}
 
@@ -33,6 +39,9 @@ struct AppSettings: Codable, Equatable {
         summarize = try container.decodeIfPresent(Bool.self, forKey: .summarize) ?? true
         keepHistory = try container.decodeIfPresent(Bool.self, forKey: .keepHistory) ?? true
         playbackRate = try container.decodeIfPresent(Double.self, forKey: .playbackRate) ?? 1.0
+        peerID = try container.decodeIfPresent(String.self, forKey: .peerID) ?? ""
+        peerName = try container.decodeIfPresent(String.self, forKey: .peerName) ?? ""
+        peerFallback = try container.decodeIfPresent(Bool.self, forKey: .peerFallback) ?? true
     }
 
     var config: ServerConfig? {
@@ -48,7 +57,8 @@ struct AppSettings: Codable, Equatable {
 
     var options: TranscriptionOptions {
         let code = language.trimmingCharacters(in: .whitespacesAndNewlines)
-        return TranscriptionOptions(language: code.isEmpty ? nil : code)
+        return TranscriptionOptions(
+            language: code.isEmpty ? nil : code, peer: peerID.isEmpty ? nil : peerID, peerFallback: peerFallback)
     }
 }
 

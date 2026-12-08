@@ -91,7 +91,7 @@ final class BackgroundTransfers: NSObject, URLSessionDataDelegate, URLSessionDow
     /// Writes the upload body and starts both tasks.
     func start(_ job: KeptJob, client: VerbaRelayClient) throws {
         let request = try client.keptUploadRequest(
-            job.upload, options: TranscriptionOptions(language: job.language), jobID: job.id, bodyURL: job.bodyURL)
+            job.upload, options: job.options, jobID: job.id, bodyURL: job.bodyURL)
         let session = session(job.session)
         let upload = session.uploadTask(with: request, fromFile: job.bodyURL)
         upload.taskDescription = Kind.upload.describe(job.id)
