@@ -8,10 +8,10 @@ import FoundationNetworking
 public protocol HTTPTransport: Sendable {
     /// Sends a request and returns the whole body.
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
-    /// Sends a request whose body is streamed from `bodyFile` and returns the response
-    /// body line by line, as it arrives.
+    /// Sends a request, with its body streamed from `bodyFile` if there is one, and returns
+    /// the response body line by line, as it arrives.
     func lines(
-        _ request: URLRequest, bodyFile: URL
+        _ request: URLRequest, bodyFile: URL?
     ) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, Error>)
 }
 
@@ -71,28 +71,7 @@ public struct VerbaRelayClient: Sendable {
                     request.setValue(body.contentType, forHTTPHeaderField: "Content-Type")
                     request.setValue(String(body.length), forHTTPHeaderField: "Content-Length")
                     let (response, lines) = try await transport.lines(request, bodyFile: body.url)
-                    if response.statusCode != 200 {
-                        var collected = ""
-                        for try await line in lines { collected += line + "\n" }
-                        throw Self.error(status: response.statusCode, body: Data(collected.utf8))
-                    }
-                    var parser = ServerSentEventParser()
-                    var finished = false
-                    func handle(_ event: ServerSentEventParser.Event) throws {
-                        guard let decoded = try EventDecoding.event(event) else { return }
-                        continuation.yield(decoded)
-                        if case .done = decoded { finished = true }
-                    }
-                    for try await line in lines {
-                        try Task.checkCancellation()
-                        if let event = parser.feed(line) { try handle(event) }
-                        if finished { break }
-                    }
-                    if !finished, let event = parser.finish() { try handle(event) }
-                    if !finished {
-                        throw VerbaRelayError(
-                            "The connection ended before the transcript was complete.", code: "incomplete")
-                    }
+                    try await Self.readEvents(response, lines, into: continuation)
                     continuation.finish()
                 } catch is CancellationError {
                     continuation.finish(throwing: CancellationError())
@@ -106,8 +85,38 @@ public struct VerbaRelayClient: Sendable {
         }
     }
 
-    static func fields(_ options: TranscriptionOptions) -> [(name: String, value: String)] {
-        var fields: [(name: String, value: String)] = [("stream", "true")]
+    /// Reads server-sent events into `continuation` until `done`; throws for an `error`
+    /// event, a refused request or a stream that ends early.
+    static func readEvents(
+        _ response: HTTPURLResponse, _ lines: AsyncThrowingStream<String, Error>,
+        into continuation: AsyncThrowingStream<TranscriptionEvent, Error>.Continuation
+    ) async throws {
+        if response.statusCode != 200 {
+            var collected = ""
+            for try await line in lines { collected += line + "\n" }
+            throw error(status: response.statusCode, body: Data(collected.utf8))
+        }
+        var parser = ServerSentEventParser()
+        var finished = false
+        func handle(_ event: ServerSentEventParser.Event) throws {
+            guard let decoded = try EventDecoding.event(event) else { return }
+            continuation.yield(decoded)
+            if case .done = decoded { finished = true }
+        }
+        for try await line in lines {
+            try Task.checkCancellation()
+            if let event = parser.feed(line) { try handle(event) }
+            if finished { break }
+        }
+        if !finished, let event = parser.finish() { try handle(event) }
+        if !finished {
+            throw VerbaRelayError(
+                "The connection ended before the transcript was complete.", code: "incomplete")
+        }
+    }
+
+    static func fields(_ options: TranscriptionOptions, stream: Bool = true) -> [(name: String, value: String)] {
+        var fields: [(name: String, value: String)] = stream ? [("stream", "true")] : []
         if let language = options.language?.trimmingCharacters(in: .whitespaces), !language.isEmpty {
             fields.append(("language", language))
         }

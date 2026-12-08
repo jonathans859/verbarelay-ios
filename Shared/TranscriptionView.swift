@@ -6,6 +6,8 @@ struct TranscriptionView: View {
     let transcription: Transcription
     /// Shown under the status while the job runs, e.g. that closing stops it.
     var busyFooter: String?
+    /// A link shown with the Stop button while the job runs, e.g. to notification settings.
+    var busyLink: (title: String, url: URL)?
     var copy: ((String) -> Void)?
 
     var body: some View {
@@ -16,6 +18,9 @@ struct TranscriptionView: View {
                     Label(notice, systemImage: "info.circle")
                 }
                 if transcription.isBusy {
+                    if let busyLink {
+                        Link(busyLink.title, destination: busyLink.url)
+                    }
                     Button("Stop", role: .destructive) { transcription.stop() }
                 }
             } header: {

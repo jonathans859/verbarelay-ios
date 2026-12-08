@@ -23,14 +23,16 @@ public struct URLSessionTransport: HTTPTransport {
     }
 
     public func lines(
-        _ request: URLRequest, bodyFile: URL
+        _ request: URLRequest, bodyFile: URL?
     ) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, Error>) {
         var request = request
-        // Streamed from disk: the body is as large as the recording.
-        guard let stream = InputStream(url: bodyFile) else {
-            throw VerbaRelayError("The upload could not be prepared.", code: "file")
+        if let bodyFile {
+            // Streamed from disk: the body is as large as the recording.
+            guard let stream = InputStream(url: bodyFile) else {
+                throw VerbaRelayError("The upload could not be prepared.", code: "file")
+            }
+            request.httpBodyStream = stream
         }
-        request.httpBodyStream = stream
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
@@ -68,7 +70,7 @@ public struct URLSessionTransport: HTTPTransport {
         return (http, lines)
     }
 
-    static func describe(_ error: URLError) -> VerbaRelayError {
+    public static func describe(_ error: URLError) -> VerbaRelayError {
         switch error.code {
         case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
             VerbaRelayError("The connection was lost.", code: "offline")

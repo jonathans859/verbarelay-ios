@@ -32,10 +32,21 @@ self-hosted transcription service that runs Whisper on the computers you already
 - Voice messages from WhatsApp, Telegram and Signal (Opus in Ogg) are rewrapped as CAF
   on arrival, without re-encoding, so they can be played back and transcribed on the
   iPhone too.
+- Share a recording and close the share sheet, leave the app, or lock the phone: the
+  server keeps transcribing, and a notification says when the transcript is ready (or
+  failed). Tap it to read the transcript; it is also in History. The upload and the
+  wait for the result are handed to iOS's background transfer service, and the server
+  keeps the job running without the phone listening (needs a VerbaRelay server with
+  kept jobs: the `VerbaRelay-Job-Id` header). Punctuation clean-up and the summary run
+  when the transcript is first opened.
+- If the server fails while the app is closed, the notification offers to transcribe
+  the recording on the iPhone instead: opening VerbaRelay starts it.
+- Transcribing on the iPhone itself continues in the background too (iOS 26 continued
+  processing, with progress on the Lock Screen), but locking the phone may still stop
+  it on some iOS versions; the app keeps the screen on while it is open.
 
-Keep the share sheet or the app open until the transcript is done. Closing it or
-locking the phone ends the connection, and the server then stops the job. The app
-keeps the screen on while a job runs; the share sheet can't do that.
+With an older server the app still works: iOS keeps the upload's connection open until
+the transcript is done, without live text.
 
 ## Setup
 
@@ -50,7 +61,8 @@ The address must use https.
 
 ## Layout
 
-- `VerbaRelayKit/`: Swift package with the server client, server-sent events parser,
+- `VerbaRelayKit/`: Swift package with the server client (including kept jobs that
+  outlive the connection), server-sent events parser,
   the upload body writer (streams large files from disk), paragraph grouping, word
   times, the punctuation transfer and the Ogg Opus to CAF converter. No
   Apple-only frameworks except the URLSession transport, so it builds and tests on

@@ -46,18 +46,46 @@ final class Transcription: Identifiable, Hashable {
     /// Set when the transcript is complete and VoiceOver should move to it.
     private(set) var focusRequest: UUID?
 
+    /// Set while the server job is in iOS's background transfer service: the app and the
+    /// share sheet may then be closed and the phone locked without stopping it.
+    private(set) var handedOff = false
+
+    /// Names this job outside the app: on the server, in its background tasks and in its
+    /// notification; also the id of its record in the history.
+    let jobID: UUID
     let settings: AppSettings
+    /// Called once when the job ends, done or failed.
+    var onEnd: (@MainActor () -> Void)?
+    /// Whether the app is in the background, where the clean-up and the summary wait until
+    /// the transcript is on screen again. The share extension leaves it false.
+    var isInBackground: @MainActor () -> Bool = { false }
     private let client: VerbaRelayClient?
     private var task: Task<Void, Never>?
     private var summaryTask: Task<Void, Never>?
+    private var cleanUpTask: Task<Void, Never>?
 
     /// `filename` is shown until the file is read; `waiting` holds it in a batch until
     /// its turn.
-    init(settings: AppSettings, filename: String? = nil, waiting: Bool = false) {
+    init(settings: AppSettings, filename: String? = nil, waiting: Bool = false, jobID: UUID = UUID()) {
         self.settings = settings
+        self.jobID = jobID
         client = settings.config.map { VerbaRelayClient(config: $0, transport: URLSessionTransport()) }
         self.filename = filename
         if waiting { phase = .waiting }
+    }
+
+    /// A transcript that arrived while nobody was looking, to show it (and to run its
+    /// clean-up and summary if they are still pending: `cleanUpIfPending`).
+    init(settings: AppSettings, finished record: TranscriptRecord, audioURL: URL?) {
+        self.settings = settings
+        jobID = record.id
+        client = nil
+        filename = record.title
+        durationMs = record.durationMs
+        self.record = record
+        paragraphs = record.paragraphs
+        self.audioURL = audioURL
+        phase = .done
     }
 
     nonisolated static func == (lhs: Transcription, rhs: Transcription) -> Bool { lhs === rhs }
@@ -103,6 +131,24 @@ final class Transcription: Identifiable, Hashable {
         }
     }
 
+    /// How far the job is, from 0 to 1, where that can be told; nil while it can't (reading,
+    /// uploading, waiting in the queue, a recording split into parts).
+    var progress: Double? {
+        switch phase {
+        case .transcribing, .onDevice:
+            // Split parts report their own times, so only one part shows how far it is.
+            guard parts == 1, let durationMs, durationMs > 0, let reached = live.map(\.segment.endMs).max()
+            else { return nil }
+            return min(Double(reached) / Double(durationMs), 1)
+        case .polishing(let index, let count):
+            return count > 0 ? Double(index - 1) / Double(count) : nil
+        case .done:
+            return 1
+        default:
+            return nil
+        }
+    }
+
     private var lengthSuffix: String {
         durationMs.map { ", \(Durations.spoken(ms: $0)) of audio" } ?? ""
     }
@@ -114,7 +160,7 @@ final class Transcription: Identifiable, Hashable {
         let start = client == nil ? "Transcribing on this iPhone." : "Uploading."
         Announcer.say(intro.map { "\($0) \(start)" } ?? start, queued: false)
         task = Task { [weak self] in
-            let upload: AudioUpload
+            var upload: AudioUpload
             do {
                 upload = try await load()
             } catch {
@@ -128,8 +174,11 @@ final class Transcription: Identifiable, Hashable {
             do {
                 try Task.checkCancellation()
                 self.filename = upload.filename
-                var record = try await self.transcribe(upload)
-                if self.settings.polish, TextPolisher.isAvailable, !record.words.isEmpty {
+                var record = try await self.transcribe(&upload)
+                if self.isInBackground() {
+                    // Saved and announced now; cleaned up when it is on screen again.
+                    if self.wantsCleanUp(record) { record.cleanUpPending = true }
+                } else if self.settings.polish, TextPolisher.isAvailable, !record.words.isEmpty {
                     record = try await self.polish(record)
                 }
                 try Task.checkCancellation()
@@ -147,6 +196,31 @@ final class Transcription: Identifiable, Hashable {
     func stop() {
         task?.cancel()
         summaryTask?.cancel()
+        cleanUpTask?.cancel()
+    }
+
+    private func wantsCleanUp(_ record: TranscriptRecord) -> Bool {
+        (settings.polish || settings.summarize) && !record.words.isEmpty
+    }
+
+    /// Runs the clean-up and summary that waited for the transcript to be on screen.
+    func cleanUpIfPending() {
+        guard let pending = record, pending.cleanUpPending == true, cleanUpTask == nil else { return }
+        cleanUpTask = Task { [weak self] in
+            guard let self else { return }
+            var record = pending
+            if self.settings.polish, TextPolisher.isAvailable {
+                if let polished = try? await self.polish(record) { record = polished }
+            }
+            guard !Task.isCancelled else { return }
+            record.cleanUpPending = nil
+            self.record = record
+            self.paragraphs = record.paragraphs
+            self.phase = .done
+            HistoryStore.update(record)
+            self.cleanUpTask = nil
+            self.summarize()
+        }
     }
 
     /// Returns once the transcript is done or failed; the summary may still be coming.
@@ -167,10 +241,11 @@ final class Transcription: Identifiable, Hashable {
 
     // MARK: Transcribing
 
-    private func transcribe(_ upload: AudioUpload) async throws -> TranscriptRecord {
+    /// `upload` moves into the job's folder when the server gets it.
+    private func transcribe(_ upload: inout AudioUpload) async throws -> TranscriptRecord {
         if let client {
             do {
-                return try await transcribeOnServer(client, upload)
+                return try await transcribeOnServer(client, &upload)
             } catch is CancellationError {
                 throw CancellationError()
             } catch let error as VerbaRelayError where settings.deviceFallback && Self.deviceCanTry(error) {
@@ -178,6 +253,7 @@ final class Transcription: Identifiable, Hashable {
                 Announcer.say("\(error.message) Transcribing on this iPhone.")
                 live = []
                 peers = [:]
+                parts = 1
                 return try await transcribeOnDevice(upload)
             }
         }
@@ -193,22 +269,47 @@ final class Transcription: Identifiable, Hashable {
         !["empty", "file", "no_audio"].contains(error.code)
     }
 
-    private func transcribeOnServer(_ client: VerbaRelayClient, _ upload: AudioUpload) async throws -> TranscriptRecord {
+    /// Hands the job to iOS's background transfer service (see `BackgroundTransfers`) and
+    /// follows its events live while this screen is there. The first to bring the result
+    /// wins: the live events, or the background tasks once the app was in the background.
+    private func transcribeOnServer(_ client: VerbaRelayClient, _ upload: inout AudioUpload) async throws -> TranscriptRecord {
         phase = .uploading
-        var transcript: Transcript?
-        let events = client.transcribe(upload, options: settings.options, workDirectory: AudioFiles.workDirectory)
-        for try await event in events {
-            if case .done(let result) = event {
-                transcript = result
-            } else {
-                handle(event)
+        let job: KeptJob
+        do {
+            job = try KeptJobStore.create(
+                id: jobID, upload: upload, session: BackgroundTransfers.sessionIdentifier(for: jobID),
+                settings: settings)
+            upload = job.upload
+            JobWaiters.follow(jobID) { [weak self] in
+                if self?.phase == .uploading { self?.phase = .queued }
             }
+            try BackgroundTransfers.shared.start(job, client: client)
+        } catch {
+            KeptJobStore.forget(jobID)
+            throw (error as? VerbaRelayError) ?? VerbaRelayError("The upload could not be prepared.", code: "file")
         }
-        guard let transcript else {
-            if Task.isCancelled { throw CancellationError() }
-            throw VerbaRelayError("The transcription ended early.", code: "incomplete")
+        handedOff = true
+        let id = jobID
+        let follower = Task { [weak self] in await self?.followLive(client) }
+        let outcome = await JobWaiters.outcome(id)
+        follower.cancel()
+        handedOff = false
+        BackgroundTransfers.shared.cancel(id)
+        KeptJobStore.forget(id)
+        if Task.isCancelled {
+            // Disconnecting doesn't stop a kept job; this does.
+            Task.detached { await client.stop(jobID: id) }
+            throw CancellationError()
+        }
+        let transcript: Transcript
+        switch outcome {
+        case .done(let result):
+            transcript = result
+        case .failed(let error):
+            throw error
         }
         return TranscriptRecord(
+            id: id,
             title: upload.filename, audioFilename: nil, durationMs: transcript.durationMs,
             language: transcript.language, model: transcript.model, source: .server,
             translated: false, words: TimedWord.words(from: transcript.segments),
@@ -220,13 +321,56 @@ final class Transcription: Identifiable, Hashable {
         let result = try await LocalTranscriber.transcribe(
             AudioFiles.playable(upload.fileURL), language: settings.options.language,
             status: { [weak self] text in self?.phase = .onDevice(text) },
+            duration: { [weak self] ms in self?.durationMs = ms },
             segment: { [weak self] segment in self?.live.append(LiveSegment(part: 0, segment: segment)) })
         try Task.checkCancellation()
         durationMs = result.durationMs
         return TranscriptRecord(
-            title: upload.filename, audioFilename: nil, durationMs: result.durationMs,
+            id: jobID, title: upload.filename, audioFilename: nil, durationMs: result.durationMs,
             language: result.language, model: nil, source: .device, translated: false,
             words: TimedWord.words(from: result.segments), notices: notices)
+    }
+
+    /// The job's events while the app or share sheet is open. The stream breaks when the
+    /// app is suspended and is joined again when it comes back; it starts from the first
+    /// event each time, so what was shown is replaced.
+    private func followLive(_ client: VerbaRelayClient) async {
+        var attempt = 0
+        while !Task.isCancelled {
+            var first = true
+            do {
+                for try await event in client.events(jobID: jobID) {
+                    if first {
+                        first = false
+                        live = []
+                        peers = [:]
+                    }
+                    if case .done(let transcript) = event {
+                        JobWaiters.resolve(jobID, .done(transcript))
+                        return
+                    }
+                    handle(event)
+                }
+                return
+            } catch let error as VerbaRelayError {
+                if Task.isCancelled { return }
+                switch error.code {
+                case "job_failed":
+                    JobWaiters.resolve(jobID, .failed(error))
+                    return
+                case "not_found", "unauthorized":
+                    // A server without kept jobs (or a revoked token): the background
+                    // tasks bring the answer.
+                    return
+                default:
+                    break
+                }
+            } catch {
+                if Task.isCancelled { return }
+            }
+            attempt += 1
+            try? await Task.sleep(for: .seconds(min(2 * attempt, 15)))
+        }
     }
 
     private func handle(_ event: TranscriptionEvent) {
@@ -297,31 +441,45 @@ final class Transcription: Identifiable, Hashable {
         self.record = record
         paragraphs = record.paragraphs
         phase = .done
+        end()
         if paragraphs.isEmpty {
             Announcer.say("Done. No speech was found in the recording.")
             return
         }
         // Moving VoiceOver to the text says enough; an announcement would be cut off.
         focusRequest = UUID()
-        if settings.summarize, TextPolisher.isAvailable {
-            summarizing = true
-            let words = record.words
-            let language = record.language
-            let keep = settings.keepHistory
-            summaryTask = Task { [weak self] in
-                let summary = await TextPolisher.summarize(words, language: language)
-                guard let self else { return }
-                self.summarizing = false
-                guard let summary, !Task.isCancelled, self.record != nil else { return }
-                self.record?.summary = summary
-                if keep, let record = self.record { HistoryStore.update(record) }
-            }
+        if record.cleanUpPending != true { summarize() }
+    }
+
+    private func summarize() {
+        guard settings.summarize, TextPolisher.isAvailable, let record, !record.words.isEmpty,
+              record.summary == nil else { return }
+        summarizing = true
+        let words = record.words
+        let language = record.language
+        summaryTask = Task { [weak self] in
+            let summary = await TextPolisher.summarize(words, language: language)
+            guard let self else { return }
+            self.summarizing = false
+            guard let summary, !Task.isCancelled, self.record != nil else { return }
+            self.record?.summary = summary
+            // Only rewrites a record that is in the history.
+            if let record = self.record { HistoryStore.update(record) }
         }
     }
 
     private func fail(_ message: String) {
         phase = .failed(message)
         Announcer.say(message)
+        end()
+    }
+
+    private func end() {
+        handedOff = false
+        onEnd?()
+        onEnd = nil
+        // Last: lets the process be suspended again.
+        JobWaiters.stopFollowing(jobID)
     }
 
     nonisolated static func message(_ error: Error) -> String {

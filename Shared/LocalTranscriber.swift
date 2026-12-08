@@ -16,10 +16,12 @@ enum LocalTranscriber {
     /// - language: a code such as "de"; nil uses the phone's language (the on-device model
     ///   does not detect the language itself).
     /// - status: progress sentences, such as the model download.
+    /// - duration: the recording's length, as soon as the file is open.
     /// - segment: each finished piece of text as it arrives.
     static func transcribe(
         _ url: URL, language: String?,
         status: @escaping @MainActor (String) -> Void,
+        duration: @escaping @MainActor (UInt64) -> Void,
         segment: @escaping @MainActor (Segment) -> Void
     ) async throws -> Result {
         let wanted = language.map { Locale(identifier: $0) } ?? Locale.current
@@ -37,6 +39,7 @@ enum LocalTranscriber {
         }
         let sampleRate = file.processingFormat.sampleRate
         let durationMs = sampleRate > 0 ? UInt64(Double(file.length) / sampleRate * 1000) : 0
+        await duration(durationMs)
 
         let transcriber = SpeechTranscriber(
             locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])

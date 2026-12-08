@@ -340,10 +340,10 @@ struct FakeTransport: HTTPTransport {
     }
 
     func lines(
-        _ request: URLRequest, bodyFile: URL
+        _ request: URLRequest, bodyFile: URL?
     ) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, Error>) {
         lastRequest.value = request
-        lastBody.value = try Data(contentsOf: bodyFile)
+        lastBody.value = try bodyFile.map { try Data(contentsOf: $0) }
         let lines = body.components(separatedBy: "\n")
         let stream = AsyncThrowingStream<String, Error> { continuation in
             for line in lines { continuation.yield(line) }

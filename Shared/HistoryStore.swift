@@ -62,6 +62,12 @@ enum HistoryStore {
         .sorted { $0.createdAt > $1.createdAt }
     }
 
+    /// One saved record, if it exists.
+    static func record(_ id: UUID) -> TranscriptRecord? {
+        guard let data = try? Data(contentsOf: recordURL(id)) else { return nil }
+        return try? JSONDecoder().decode(TranscriptRecord.self, from: data)
+    }
+
     static func delete(_ id: UUID) {
         try? FileManager.default.removeItem(at: folder(id))
     }

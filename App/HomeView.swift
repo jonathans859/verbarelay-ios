@@ -54,7 +54,8 @@ struct HomeView: View {
             .navigationDestination(item: $model.transcription) { transcription in
                 TranscriptionView(
                     transcription: transcription,
-                    busyFooter: "Keep VerbaRelay open until the transcript is complete.",
+                    busyFooter: busyFooter(transcription),
+                    busyLink: notificationsLink(transcription),
                     copy: { UIPasteboard.general.string = $0 })
                     .id(transcription.id)
                     .navigationTitle("Transcription")
@@ -92,7 +93,29 @@ struct HomeView: View {
                 NavigationStack { SettingsView() }
             }
             .onChange(of: settings.language) { _, _ in saveChoices() }
+            .task { await model.askForNotifications() }
         }
+    }
+
+    /// Whether the app may be left depends on iOS accepting the background task.
+    private func busyFooter(_ transcription: Transcription) -> String {
+        guard model.canLeave(transcription) else {
+            return "Keep VerbaRelay open until the transcript is complete."
+        }
+        let leave = transcription.handedOff
+            ? "You can leave VerbaRelay or lock the phone; the server keeps transcribing"
+            : "You can leave VerbaRelay; it keeps transcribing"
+        if model.notificationsAllowed == false {
+            return leave + ". Notifications are off, so nothing will say when the transcript is ready."
+        }
+        return leave + ", and a notification says when the transcript is ready."
+    }
+
+    private func notificationsLink(_ transcription: Transcription) -> (title: String, url: URL)? {
+        guard model.canLeave(transcription), model.notificationsAllowed == false,
+              let url = URL(string: UIApplication.openNotificationSettingsURLString)
+        else { return nil }
+        return ("Turn on notifications", url)
     }
 
     private func start(_ urls: [URL]) {

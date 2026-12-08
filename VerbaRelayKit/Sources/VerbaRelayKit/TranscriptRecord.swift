@@ -29,6 +29,9 @@ public struct TranscriptRecord: Codable, Identifiable, Equatable, Sendable {
     public var transcribedWords: [TimedWord]?
     public var summary: String?
     public var notices: [String]
+    /// Set when the transcript arrived while the app was in the background: the clean-up and
+    /// the summary still have to run, the next time the transcript is on screen.
+    public var cleanUpPending: Bool?
 
     public init(
         id: UUID = UUID(), createdAt: Date = Date(), title: String, audioFilename: String?,

@@ -36,6 +36,9 @@ final class ShareModel {
     var transcription: Transcription?
     var batch: TranscriptionBatch?
     var problem: String?
+    /// Whether a notification can say the transcript is ready; nil while undecided (only
+    /// the app can ask).
+    var notificationsAllowed: Bool?
     private var started = false
 
     init(providers: [NSItemProvider]) {
@@ -65,6 +68,7 @@ final class ShareModel {
                 self.transcription = transcription
             }
         }
+        Task { notificationsAllowed = await JobNotifications.allowed() }
     }
 
     var isBusy: Bool {
@@ -74,6 +78,55 @@ final class ShareModel {
     func stop() {
         transcription?.stop()
         batch?.stop()
+    }
+
+    /// What the footer says while the job runs.
+    var busyFooter: String {
+        guard let transcription, transcription.handedOff else {
+            return "Keep this open until the transcript is complete. Closing it or locking the phone stops the transcription."
+        }
+        let keep = transcription.settings.keepHistory ? " It will be in History." : ""
+        switch notificationsAllowed {
+        case false?:
+            return "You can close this or lock the phone; the server keeps transcribing.\(keep) Notifications for VerbaRelay are off, so nothing will say when it's ready."
+        case nil:
+            return "You can close this or lock the phone; the server keeps transcribing.\(keep) Open the VerbaRelay app once and allow notifications to be told when it's ready."
+        case true?:
+            return "You can close this or lock the phone; the server keeps transcribing, and a notification says when the transcript is ready.\(keep)"
+        }
+    }
+
+    /// Closes the sheet. A job in the background transfer service carries on: the app
+    /// finishes it, or this process if iOS keeps it around until then. A batch stops.
+    func close() {
+        if let batch {
+            batch.stop()
+            return
+        }
+        guard let transcription, transcription.isBusy else { return }
+        if transcription.handedOff {
+            // Nobody is looking: save and announce first, clean up when it is opened.
+            transcription.isInBackground = { true }
+            transcription.onEnd = { [weak transcription] in
+                guard let transcription else { return }
+                switch transcription.phase {
+                case .done:
+                    if let record = transcription.record {
+                        JobNotifications.post(
+                            title: "Transcript ready", body: JobNotifications.readyBody(record),
+                            jobID: transcription.jobID)
+                    }
+                case .failed(let message):
+                    JobNotifications.post(
+                        title: "Transcription failed",
+                        body: "\(transcription.filename ?? "The recording"): \(message)", jobID: transcription.jobID)
+                default:
+                    break
+                }
+            }
+        } else {
+            transcription.stop()
+        }
     }
 }
 
@@ -89,9 +142,7 @@ struct ShareRootView: View {
                         batch: batch,
                         busyFooter: "Keep this open until every recording is transcribed. Closing it or locking the phone stops the transcription.")
                 } else if let transcription = model.transcription {
-                    TranscriptionView(
-                        transcription: transcription,
-                        busyFooter: "Keep this open until the transcript is complete. Closing it or locking the phone stops the transcription.")
+                    TranscriptionView(transcription: transcription, busyFooter: model.busyFooter)
                 } else if let problem = model.problem {
                     Form { Text(problem) }
                 } else {
@@ -102,13 +153,19 @@ struct ShareRootView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(model.isBusy ? "Cancel" : "Done") {
-                        model.stop()
+                    Button(closeTitle) {
+                        model.close()
                         done()
                     }
                 }
             }
         }
         .task { model.start() }
+    }
+
+    private var closeTitle: String {
+        if model.batch?.isBusy == true { return "Cancel" }
+        guard let transcription = model.transcription, transcription.isBusy else { return "Done" }
+        return transcription.handedOff ? "Close" : "Cancel"
     }
 }

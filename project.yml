@@ -80,6 +80,10 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         NSSpeechRecognitionUsageDescription: When your VerbaRelay server is unavailable, recordings are transcribed on this iPhone with Apple's speech model.
+        # Continued processing tasks (iOS 26) that keep a transcription going after the
+        # app is left: one identifier per job, under this wildcard (see BackgroundJob).
+        BGTaskSchedulerPermittedIdentifiers:
+          - $(PRODUCT_BUNDLE_IDENTIFIER).transcribe.*
         # Teaches iOS the Opus and Ogg file extensions (WhatsApp and Telegram voice
         # messages) as audio, so those files can match the share extension. Ignored
         # where iOS already knows the type.
