@@ -158,7 +158,21 @@ public struct ServerStatus: Decodable, Equatable, Sendable {
         public var name: String
         public var accelerator: String?
         public var backend: String?
+        /// Transcription speed in multiples of real time, measured by the server; nil until
+        /// this computer is benchmarked (or after its backend or the enforced model changed).
+        public var score: Double?
         public var working: Bool
+
+        /// The score for reading: "25× real time", "2.5× real time", "not measured yet".
+        public var scoreText: String {
+            guard let score, score.isFinite, score > 0 else { return "not measured yet" }
+            let rounded = score >= 10 ? score.rounded() : (score * 10).rounded() / 10
+            // Formatted, not converted to Int: peers report their own benchmark, so a score
+            // can exceed Int.max, and Int(_:) would crash the app.
+            var number = String(format: "%.1f", rounded)
+            if number.hasSuffix(".0") { number.removeLast(2) }
+            return "\(number)× real time"
+        }
     }
 
     public struct Policy: Decodable, Equatable, Sendable {
