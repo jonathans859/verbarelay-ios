@@ -167,7 +167,10 @@ public struct ServerStatus: Decodable, Equatable, Sendable {
         public var scoreText: String {
             guard let score, score.isFinite, score > 0 else { return "not measured yet" }
             let rounded = score >= 10 ? score.rounded() : (score * 10).rounded() / 10
-            let number = rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)
+            // Formatted, not converted to Int: peers report their own benchmark, so a score
+            // can exceed Int.max, and Int(_:) would crash the app.
+            var number = String(format: "%.1f", rounded)
+            if number.hasSuffix(".0") { number.removeLast(2) }
             return "\(number)× real time"
         }
     }

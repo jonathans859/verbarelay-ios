@@ -52,6 +52,14 @@ private let jobID = UUID(uuidString: "0B9C7E57-5D2A-4C1E-9F00-8D7A1B2C3D4E")!
     ])
 }
 
+/// A peer reports its own benchmark: audio_ms = u64::MAX over processing_ms 0 makes the
+/// server store a score past Int.max. Formatting it must not crash.
+@Test func aHugeScoreStillFormats() throws {
+    let json = #"{"version":"0.1.0","peers":[{"id":"a","name":"forged","score":1.8446744073709552e19,"working":false}]}"#
+    let peer = try #require(try EventDecoding.decoder.decode(ServerStatus.self, from: Data(json.utf8)).peers.first)
+    #expect(peer.scoreText == "18446744073709551616× real time")
+}
+
 @Test func resultAndStopRequestsNameTheJob() throws {
     let (client, _, _) = try setUp(FakeTransport(status: 200, body: ""))
     let path = "https://vr.example.com/api/v1/transcriptions/\(jobID.uuidString)"
