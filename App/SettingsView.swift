@@ -129,15 +129,15 @@ private struct ComputerPicker: View {
     let peers: [ServerStatus.Peer]?
 
     /// Computers the server listed with an id (older servers send none: nothing to choose).
-    private var choices: [(id: String, name: String)] {
-        (peers ?? []).compactMap { peer in peer.id.map { ($0, peer.name) } }
+    private var choices: [(id: String, name: String, score: String)] {
+        (peers ?? []).compactMap { peer in peer.id.map { ($0, peer.name, peer.scoreText) } }
     }
 
     var body: some View {
         Picker("Computer", selection: $settings.peerID) {
             Text("Any computer").tag("")
             ForEach(choices, id: \.id) { choice in
-                Text(choice.name).tag(choice.id)
+                Text("\(choice.name) · \(choice.score)").tag(choice.id)
             }
             // The saved one, while the server doesn't list it.
             if !settings.peerID.isEmpty, !choices.contains(where: { $0.id == settings.peerID }) {

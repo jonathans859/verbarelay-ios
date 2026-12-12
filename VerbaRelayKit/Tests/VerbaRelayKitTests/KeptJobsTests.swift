@@ -43,6 +43,15 @@ private let jobID = UUID(uuidString: "0B9C7E57-5D2A-4C1E-9F00-8D7A1B2C3D4E")!
     #expect(try EventDecoding.decoder.decode(ServerStatus.self, from: Data(old.utf8)).peers.first?.id == nil)
 }
 
+@Test func peersCarryTheirScores() throws {
+    let json = #"{"version":"0.1.0","peers":[{"id":"a","name":"desk","score":25.37,"working":false},{"id":"b","name":"laptop","score":2.54,"working":false},{"id":"c","name":"old","score":3.0,"working":false},{"id":"d","name":"new","score":null,"working":false},{"id":"e","name":"older","working":false}]}"#
+    let peers = try EventDecoding.decoder.decode(ServerStatus.self, from: Data(json.utf8)).peers
+    #expect(peers[0].score == 25.37)
+    #expect(peers.map(\.scoreText) == [
+        "25× real time", "2.5× real time", "3× real time", "not measured yet", "not measured yet",
+    ])
+}
+
 @Test func resultAndStopRequestsNameTheJob() throws {
     let (client, _, _) = try setUp(FakeTransport(status: 200, body: ""))
     let path = "https://vr.example.com/api/v1/transcriptions/\(jobID.uuidString)"
