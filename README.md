@@ -26,8 +26,10 @@ self-hosted transcription service that runs Whisper on the computers you already
   itself with Apple's speech model (iOS 26). It uses the language chosen in the app,
   or the iPhone's language.
 - Apple Intelligence fixes punctuation and capitalisation before the text is shown. It
-  never changes the words: only punctuation and case are taken from its answer. A short
-  summary follows below the transcript.
+  never changes the words: only punctuation and case are taken from its answer. A
+  summary follows below the transcript: the key points as a plain list, one per line,
+  with only what was said (names, numbers, dates, decisions, tasks), no retelling and
+  no guesses.
 - History of every transcript and its recording, including those from the share sheet.
 - Playback from any point: each paragraph has VoiceOver rotors for words, sentences and
   lines; a double tap plays from there, again pauses. Magic tap pauses or continues,

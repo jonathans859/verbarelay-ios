@@ -107,8 +107,9 @@ enum TextPolisher {
     private static func respond(_ instructions: String, _ prompt: String) async -> String? {
         let session = LanguageModelSession(model: model, instructions: instructions)
         do {
-            let text = try await session.respond(to: prompt).content
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            // Low temperature: a list of what was said, not a creative retelling.
+            let content = try await session.respond(to: prompt, options: GenerationOptions(temperature: 0.2)).content
+            let text = Polishing.tidySummary(content)
             return text.isEmpty ? nil : text
         } catch {
             return nil

@@ -400,6 +400,33 @@ func setUp(_ transport: FakeTransport) throws -> (VerbaRelayClient, AudioUpload,
     #expect(prompt.contains("Recording 4:\nAbout the budget."))
 }
 
+@Test func summaryInstructionsAskForKeyPointsOnly() {
+    let instructions = Polishing.summaryInstructions(language: nil)
+    #expect(instructions.contains("Only state what was actually said"))
+    #expect(instructions.contains("do not tell it as a story"))
+}
+
+@Test func summariesAreTidiedIntoPlainPoints() {
+    let answer = """
+    **Key points:**
+
+    1. Meeting moved to **Friday**, 10 am.
+    * Anna sends the budget.
+    • Open question: which room?
+    ## Next steps
+    - Call the landlord
+    """
+    #expect(Polishing.tidySummary(answer) == """
+    - Meeting moved to Friday, 10 am.
+    - Anna sends the budget.
+    - Open question: which room?
+    - Next steps
+    - Call the landlord
+    """)
+    // Lines without a marker still become points; a number that isn't a list item stays.
+    #expect(Polishing.tidySummary("Rent is 900 euros.\n2026 budget approved.") == "- Rent is 900 euros.\n- 2026 budget approved.")
+}
+
 @Test func recordingGroupsStayBelowTheLimit() {
     let texts = ["aaaa", "bbbb", "cccc", "dd", String(repeating: "e", count: 20)]
     let groups = Polishing.groups(texts, limit: 10)
