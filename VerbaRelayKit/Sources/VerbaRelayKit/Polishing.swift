@@ -100,19 +100,30 @@ public enum Polishing {
         "Fix only the punctuation and capitalization of this transcript:\n\n\(text)"
     }
 
+    /// The instructions for every summary call. A summary is a plain list of what was
+    /// said, not a retelling: the small on-device model otherwise narrates ("The speaker
+    /// excitedly explains…") and fills gaps with guesses.
     public static func summaryInstructions(language: String?) -> String {
         let languageLine = language.map { "Write the summary in \($0), the language of the transcript. " }
             ?? "Write the summary in the language of the transcript. "
-        return "You summarize speech transcripts in a few short sentences. " + languageLine
-            + "Mention the main points and any decisions, dates or tasks. Reply with the summary only."
+        return "You list the key points of speech transcripts. " + languageLine
+            + "Write each point as one short, plain statement on its own line, starting with \"- \". "
+            + "Keep every concrete fact that was said: names, numbers, amounts, dates, times, places, "
+            + "decisions, tasks, requests and open questions. "
+            + "Only state what was actually said. Do not guess who is speaking, to whom, why, or how anyone "
+            + "feels. Do not add background, explanations, conclusions or opinions, and do not tell it as a "
+            + "story: write \"Meeting moved to Friday, 10 am\", not \"The speaker explains that the meeting "
+            + "has been moved\". If something is unclear, leave it out. "
+            + "No title, no introduction, no closing sentence, no bold or other formatting. Reply with the list only."
     }
 
     public static func summaryPrompt(_ text: String) -> String {
-        "Summarize this transcript:\n\n\(text)"
+        "List the key points of this transcript:\n\n\(text)"
     }
 
     public static func combinePrompt(_ summaries: [String]) -> String {
-        "These are summaries of consecutive parts of one transcript. Combine them into one short summary:\n\n"
+        "These are the key points of consecutive parts of one transcript. Merge them into one list in the "
+            + "same order: keep every fact, drop repeats, add nothing.\n\n"
             + summaries.joined(separator: "\n\n")
     }
 
@@ -123,16 +134,47 @@ public enum Polishing {
     /// the number of the first entry, for groups after the first.
     public static func recordingsPrompt(_ texts: [String], first: Int = 1) -> String {
         let items = texts.enumerated().map { index, text in "Recording \(first + index):\n\(text)" }
-        return "These are \(texts.count) separate recordings, each given as a summary or the start of its "
-            + "transcript. Write one short summary of all of them together: what they are about, the main "
-            + "points, and any decisions, dates or tasks. Say which recording something comes from only "
-            + "where it matters.\n\n" + items.joined(separator: "\n\n")
+        return "These are \(texts.count) separate recordings, each given as its key points or the start of its "
+            + "transcript. Write one list of the key points of all of them together. Keep every concrete fact, "
+            + "decision, date and task; drop repeats; add nothing. Put \"(Recording N)\" after a point only "
+            + "where it matters which recording it comes from.\n\n" + items.joined(separator: "\n\n")
     }
 
     /// The prompt that joins the summaries of groups of recordings into one.
     public static func combineRecordingsPrompt(_ summaries: [String]) -> String {
-        "These are summaries of consecutive groups of separate recordings. Combine them into one "
-            + "short summary of all the recordings together:\n\n" + summaries.joined(separator: "\n\n")
+        "These are the key points of consecutive groups of separate recordings. Merge them into one list: "
+            + "keep every fact, drop repeats, add nothing.\n\n" + summaries.joined(separator: "\n\n")
+    }
+
+    /// The model's summary as plain text for a `Text` view and VoiceOver: one point per
+    /// line, each as "- point", without the markdown the model adds anyway (bold, headings,
+    /// numbered or starred items) and without an introduction line ending in a colon.
+    public static func tidySummary(_ text: String) -> String {
+        var lines: [String] = []
+        for raw in text.split(whereSeparator: \.isNewline) {
+            var line = raw.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            while line.hasPrefix("#") { line.removeFirst() }
+            line = line.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            var isPoint = false
+            for marker in ["- ", "* ", "• ", "– "] where line.hasPrefix(marker) {
+                line = String(line.dropFirst(marker.count)).trimmingCharacters(in: .whitespaces)
+                isPoint = true
+                break
+            }
+            if !isPoint, let dot = line.firstIndex(where: { $0 == "." || $0 == ")" }),
+               line[..<dot].allSatisfy(\.isNumber), !line[..<dot].isEmpty,
+               line.index(after: dot) < line.endIndex, line[line.index(after: dot)] == " " {
+                line = String(line[line.index(dot, offsetBy: 2)...]).trimmingCharacters(in: .whitespaces)
+                isPoint = true
+            }
+            guard !line.isEmpty else { continue }
+            // "Here are the key points:" and the like: an introduction, not a point.
+            if !isPoint, line.hasSuffix(":"), lines.isEmpty { continue }
+            lines.append("- " + line)
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// Consecutive groups of texts of at most `limit` characters together, so each group
