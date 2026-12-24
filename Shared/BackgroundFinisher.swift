@@ -4,7 +4,7 @@ import VerbaRelayKit
 
 /// Finishes a kept job whose result arrived with no transcription screen waiting for it:
 /// the share sheet was closed, or iOS woke the app in the background. Saves the transcript,
-/// says so in a notification, and leaves the clean-up and summary for when it is opened
+/// says so in a notification, and leaves the clean-up for when it is opened
 /// (Apple Intelligence is not something to start in a few seconds of background time).
 @MainActor
 enum BackgroundFinisher {
@@ -34,7 +34,7 @@ enum BackgroundFinisher {
             id: job.id, title: job.filename, audioFilename: nil, durationMs: transcript.durationMs,
             language: transcript.language, model: transcript.model, source: .server, translated: false,
             words: TimedWord.words(from: transcript.segments), notices: transcript.notices)
-        record.cleanUpPending = (job.polish || job.summarize) && !record.words.isEmpty ? true : nil
+        record.cleanUpPending = job.polish && !record.words.isEmpty ? true : nil
         var saved = false
         if job.keepHistory {
             let audio = AudioFiles.playable(job.audioURL)

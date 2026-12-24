@@ -60,9 +60,9 @@ private struct HistoryRow: View {
             + Durations.spoken(ms: record.durationMs)
     }
 
-    /// The summary if there is one, otherwise the start of the text.
+    /// The start of the text.
     private var preview: String? {
-        let text = record.summary ?? record.text
+        let text = record.text
         return text.isEmpty ? nil : String(text.prefix(160))
     }
 }

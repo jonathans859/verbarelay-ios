@@ -259,7 +259,6 @@ import FoundationNetworking
 @Test func instructionsNameTheLanguage() {
     #expect(Polishing.cleanupInstructions(language: "German").contains("The transcript is in German"))
     #expect(!Polishing.cleanupInstructions(language: nil).contains("transcript is in"))
-    #expect(Polishing.summaryInstructions(language: "German").contains("Write the summary in German"))
 }
 
 @Test func cleanupChunksStayBelowTheLimit() {
@@ -275,7 +274,7 @@ import FoundationNetworking
     let record = TranscriptRecord(
         title: "Memo.m4a", audioFilename: "Memo.m4a", durationMs: 5000, language: "de",
         model: "large-v3-turbo", source: .server, translated: false,
-        words: [TimedWord(text: "Hallo.", startMs: 0)], polished: true, summary: "Ein Gruß.")
+        words: [TimedWord(text: "Hallo.", startMs: 0)], polished: true)
     let data = try JSONEncoder().encode(record)
     #expect(try JSONDecoder().decode(TranscriptRecord.self, from: data) == record)
     #expect(record.text == "Hallo.")
@@ -389,54 +388,4 @@ func setUp(_ transport: FakeTransport) throws -> (VerbaRelayClient, AudioUpload,
     #expect(record.changedWordCount == 1)
     record.transcribedWords = nil
     #expect(record.changedWordCount == 0)
-}
-
-// MARK: Several recordings
-
-@Test func recordingsAreNumberedInThePrompt() {
-    let prompt = Polishing.recordingsPrompt(["About the trip.", "About the budget."], first: 3)
-    #expect(prompt.hasPrefix("These are 2 separate recordings"))
-    #expect(prompt.contains("Recording 3:\nAbout the trip."))
-    #expect(prompt.contains("Recording 4:\nAbout the budget."))
-}
-
-@Test func summaryInstructionsAskForKeyPointsOnly() {
-    let instructions = Polishing.summaryInstructions(language: nil)
-    #expect(instructions.contains("Only state what was actually said"))
-    #expect(instructions.contains("do not tell it as a story"))
-}
-
-@Test func summariesAreTidiedIntoPlainPoints() {
-    let answer = """
-    **Key points:**
-
-    1. Meeting moved to **Friday**, 10 am.
-    * Anna sends the budget.
-    • Open question: which room?
-    ## Next steps
-    - Call the landlord
-    """
-    #expect(Polishing.tidySummary(answer) == """
-    - Meeting moved to Friday, 10 am.
-    - Anna sends the budget.
-    - Open question: which room?
-    - Next steps
-    - Call the landlord
-    """)
-    // Lines without a marker still become points; a number that isn't a list item stays.
-    #expect(Polishing.tidySummary("Rent is 900 euros.\n2026 budget approved.") == "- Rent is 900 euros.\n- 2026 budget approved.")
-}
-
-@Test func recordingGroupsStayBelowTheLimit() {
-    let texts = ["aaaa", "bbbb", "cccc", "dd", String(repeating: "e", count: 20)]
-    let groups = Polishing.groups(texts, limit: 10)
-    #expect(groups == [["aaaa", "bbbb"], ["cccc", "dd"], [String(repeating: "e", count: 10)]])
-    #expect(Polishing.groups([], limit: 10).isEmpty)
-    #expect(Polishing.groups(["a", "b"]) == [["a", "b"]])
-}
-
-@Test func mainLanguageIsTheMostCommon() {
-    #expect(Polishing.mainLanguage(["de", "en", "de", ""]) == "de")
-    #expect(Polishing.mainLanguage(["en", "de"]) == "en")
-    #expect(Polishing.mainLanguage(["", ""]) == "")
 }

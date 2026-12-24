@@ -10,10 +10,9 @@ self-hosted transcription service that runs Whisper on the computers you already
   transcribes right there, without opening the app.
 - Transcribe audio or video files chosen in the app.
 - Several recordings at once, shared together or chosen together: they are transcribed
-  one after another on one screen. A summary of all of them comes first; each recording
-  follows under its own heading (VoiceOver's headings rotor jumps between them), with
-  its summary folded behind a Summary button and its transcript below. Copy or share
-  everything in one go. Each recording is also saved to the history on its own.
+  one after another on one screen, each under its own heading (VoiceOver's headings
+  rotor jumps between them). Copy or share everything in one go. Each recording is also
+  saved to the history on its own.
 - Shows progress as it happens: uploading, waiting for a free computer, which
   computer is transcribing, and the text so far.
 - When the transcript is done, VoiceOver moves to it. The text is split into
@@ -26,10 +25,7 @@ self-hosted transcription service that runs Whisper on the computers you already
   itself with Apple's speech model (iOS 26). It uses the language chosen in the app,
   or the iPhone's language.
 - Apple Intelligence fixes punctuation and capitalisation before the text is shown. It
-  never changes the words: only punctuation and case are taken from its answer. A
-  summary follows below the transcript: the key points as a plain list, one per line,
-  with only what was said (names, numbers, dates, decisions, tasks), no retelling and
-  no guesses.
+  never changes the words: only punctuation and case are taken from its answer.
 - History of every transcript and its recording, including those from the share sheet.
 - Playback from any point: each paragraph has VoiceOver rotors for words, sentences and
   lines; a double tap plays from there, again pauses. Magic tap pauses or continues,
@@ -42,8 +38,8 @@ self-hosted transcription service that runs Whisper on the computers you already
   failed). Tap it to read the transcript; it is also in History. The upload and the
   wait for the result are handed to iOS's background transfer service, and the server
   keeps the job running without the phone listening (needs a VerbaRelay server with
-  kept jobs: the `VerbaRelay-Job-Id` header). Punctuation clean-up and the summary run
-  when the transcript is first opened.
+  kept jobs: the `VerbaRelay-Job-Id` header). Punctuation clean-up runs when the
+  transcript is first opened.
 - If the server fails while the app is closed, the notification offers to transcribe
   the recording on the iPhone instead: opening VerbaRelay starts it.
 - Transcribing on the iPhone itself continues in the background too (iOS 26 continued

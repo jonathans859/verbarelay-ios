@@ -40,7 +40,6 @@ struct SettingsView: View {
             Section {
                 Toggle("Transcribe on this iPhone if the server is unavailable", isOn: $settings.deviceFallback)
                 Toggle("Fix punctuation with Apple Intelligence", isOn: $settings.polish)
-                Toggle("Add a summary with Apple Intelligence", isOn: $settings.summarize)
                 Toggle("Keep transcripts and recordings in History", isOn: $settings.keepHistory)
             } header: {
                 Text("On this iPhone").accessibilityAddTraits(.isHeader)
@@ -76,7 +75,6 @@ struct SettingsView: View {
         current.token = settings.token.trimmingCharacters(in: .whitespacesAndNewlines)
         current.deviceFallback = settings.deviceFallback
         current.polish = settings.polish
-        current.summarize = settings.summarize
         current.keepHistory = settings.keepHistory
         current.peerID = settings.peerID
         current.peerName = settings.peerName

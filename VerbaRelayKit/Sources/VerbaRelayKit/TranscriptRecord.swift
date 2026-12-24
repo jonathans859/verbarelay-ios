@@ -27,17 +27,16 @@ public struct TranscriptRecord: Codable, Identifiable, Equatable, Sendable {
     /// The words exactly as transcribed, kept when the clean-up changed anything, so both
     /// versions of one run can be compared.
     public var transcribedWords: [TimedWord]?
-    public var summary: String?
     public var notices: [String]
-    /// Set when the transcript arrived while the app was in the background: the clean-up and
-    /// the summary still have to run, the next time the transcript is on screen.
+    /// Set when the transcript arrived while the app was in the background: the clean-up
+    /// still has to run, the next time the transcript is on screen.
     public var cleanUpPending: Bool?
 
     public init(
         id: UUID = UUID(), createdAt: Date = Date(), title: String, audioFilename: String?,
         durationMs: UInt64, language: String, model: String?, source: Source, translated: Bool,
         words: [TimedWord], polished: Bool = false, transcribedWords: [TimedWord]? = nil,
-        summary: String? = nil, notices: [String] = []
+        notices: [String] = []
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -51,7 +50,6 @@ public struct TranscriptRecord: Codable, Identifiable, Equatable, Sendable {
         self.words = words
         self.polished = polished
         self.transcribedWords = transcribedWords
-        self.summary = summary
         self.notices = notices
     }
 

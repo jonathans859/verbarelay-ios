@@ -4,8 +4,7 @@ import VerbaRelayKit
 
 /// One recording on its way to a transcript: on the server (upload, queue, the computers
 /// working on it, live text) or, when the server can't be used, on the phone; then the
-/// punctuation clean-up, the history and the summary. Used by the app and the share
-/// extension.
+/// punctuation clean-up and the history. Used by the app and the share extension.
 @MainActor
 @Observable
 final class Transcription: Identifiable, Hashable {
@@ -42,7 +41,6 @@ final class Transcription: Identifiable, Hashable {
     private(set) var paragraphs: [TimedParagraph] = []
     /// Where the recording can be played from.
     private(set) var audioURL: URL?
-    private(set) var summarizing = false
     /// Set when the transcript is complete and VoiceOver should move to it.
     private(set) var focusRequest: UUID?
 
@@ -56,12 +54,11 @@ final class Transcription: Identifiable, Hashable {
     let settings: AppSettings
     /// Called once when the job ends, done or failed.
     var onEnd: (@MainActor () -> Void)?
-    /// Whether the app is in the background, where the clean-up and the summary wait until
-    /// the transcript is on screen again. The share extension leaves it false.
+    /// Whether the app is in the background, where the clean-up waits until the
+    /// transcript is on screen again. The share extension leaves it false.
     var isInBackground: @MainActor () -> Bool = { false }
     private let client: VerbaRelayClient?
     private var task: Task<Void, Never>?
-    private var summaryTask: Task<Void, Never>?
     private var cleanUpTask: Task<Void, Never>?
 
     /// `filename` is shown until the file is read; `waiting` holds it in a batch until
@@ -75,7 +72,7 @@ final class Transcription: Identifiable, Hashable {
     }
 
     /// A transcript that arrived while nobody was looking, to show it (and to run its
-    /// clean-up and summary if they are still pending: `cleanUpIfPending`).
+    /// clean-up if that is still pending: `cleanUpIfPending`).
     init(settings: AppSettings, finished record: TranscriptRecord, audioURL: URL?) {
         self.settings = settings
         jobID = record.id
@@ -195,15 +192,14 @@ final class Transcription: Identifiable, Hashable {
 
     func stop() {
         task?.cancel()
-        summaryTask?.cancel()
         cleanUpTask?.cancel()
     }
 
     private func wantsCleanUp(_ record: TranscriptRecord) -> Bool {
-        (settings.polish || settings.summarize) && !record.words.isEmpty
+        settings.polish && !record.words.isEmpty
     }
 
-    /// Runs the clean-up and summary that waited for the transcript to be on screen.
+    /// Runs the clean-up that waited for the transcript to be on screen.
     func cleanUpIfPending() {
         guard let pending = record, pending.cleanUpPending == true, cleanUpTask == nil else { return }
         cleanUpTask = Task { [weak self] in
@@ -219,18 +215,12 @@ final class Transcription: Identifiable, Hashable {
             self.phase = .done
             HistoryStore.update(record)
             self.cleanUpTask = nil
-            self.summarize()
         }
     }
 
-    /// Returns once the transcript is done or failed; the summary may still be coming.
+    /// Returns once the transcript is done or failed.
     func waitForTranscript() async {
         await task?.value
-    }
-
-    /// Returns once the summary is written, or there won't be one.
-    func waitForSummary() async {
-        await summaryTask?.value
     }
 
     /// A batch was stopped before this recording's turn.
@@ -448,24 +438,6 @@ final class Transcription: Identifiable, Hashable {
         }
         // Moving VoiceOver to the text says enough; an announcement would be cut off.
         focusRequest = UUID()
-        if record.cleanUpPending != true { summarize() }
-    }
-
-    private func summarize() {
-        guard settings.summarize, TextPolisher.isAvailable, let record, !record.words.isEmpty,
-              record.summary == nil else { return }
-        summarizing = true
-        let words = record.words
-        let language = record.language
-        summaryTask = Task { [weak self] in
-            let summary = await TextPolisher.summarize(words, language: language)
-            guard let self else { return }
-            self.summarizing = false
-            guard let summary, !Task.isCancelled, self.record != nil else { return }
-            self.record?.summary = summary
-            // Only rewrites a record that is in the history.
-            if let record = self.record { HistoryStore.update(record) }
-        }
     }
 
     private func fail(_ message: String) {

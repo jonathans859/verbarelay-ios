@@ -39,7 +39,7 @@ enum HistoryStore {
         }
     }
 
-    /// Rewrites a record that is already saved, e.g. when its summary arrives.
+    /// Rewrites a record that is already saved, e.g. after its clean-up.
     static func update(_ record: TranscriptRecord) {
         guard FileManager.default.fileExists(atPath: folder(record.id).path) else { return }
         try? write(record)

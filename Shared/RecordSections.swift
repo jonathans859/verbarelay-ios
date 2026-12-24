@@ -2,13 +2,12 @@ import SwiftUI
 import VerbaRelayKit
 
 /// A finished transcript inside a Form: the paragraphs (each a VoiceOver stop that plays
-/// the recording from where the rotor is), the summary below, then copy, share and
-/// playback. Used for a fresh transcript and for one opened from the history.
+/// the recording from where the rotor is), then copy, share and playback. Used for a fresh
+/// transcript and for one opened from the history.
 struct RecordSections: View {
     let record: TranscriptRecord
     let paragraphs: [TimedParagraph]
     let audioURL: URL?
-    var summarizing = false
     var focusToken: UUID?
     /// Copies text to the clipboard; nil in the share extension (UIPasteboard is off
     /// limits there, and the share sheet offers Copy anyway).
@@ -41,18 +40,6 @@ struct RecordSections: View {
             Text(record.details)
         }
 
-        if summarizing || record.summary != nil {
-            Section {
-                if let summary = record.summary {
-                    Text(summary).textSelection(.enabled)
-                } else {
-                    Label("Writing a summary…", systemImage: "hourglass")
-                }
-            } header: {
-                Text("Summary").accessibilityAddTraits(.isHeader)
-            }
-        }
-
         Section {
             if let copy {
                 Button(copied ? "Copied" : "Copy the transcript") {
@@ -60,7 +47,7 @@ struct RecordSections: View {
                     copied = true
                 }
             }
-            ShareLink("Share the transcript", item: shareText)
+            ShareLink("Share the transcript", item: record.text)
             if let audioURL {
                 PlayButton(url: audioURL)
                 SpeedPicker()
@@ -70,11 +57,6 @@ struct RecordSections: View {
                 Text("Double-tap a paragraph to play the recording from there, and again to pause. The rotor moves by word, sentence or line, and playback starts where it is. A two-finger double-tap pauses or continues.")
             }
         }
-    }
-
-    private var shareText: String {
-        guard let summary = record.summary else { return record.text }
-        return record.text + "\n\nSummary: " + summary
     }
 
     private func play(from ms: UInt64) {

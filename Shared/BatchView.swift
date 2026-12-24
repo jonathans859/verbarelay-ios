@@ -1,9 +1,9 @@
 import SwiftUI
 import VerbaRelayKit
 
-/// Several recordings at once: the summary of all of them at the top, then each recording
-/// under its own heading, with its summary folded away behind a button and its transcript
-/// below. The headings let VoiceOver's rotor jump from recording to recording.
+/// Several recordings at once: the status of all of them at the top, then each recording
+/// under its own heading with its transcript below. The headings let VoiceOver's
+/// rotor jump from recording to recording.
 struct BatchView: View {
     let batch: TranscriptionBatch
     /// Shown under the status while the batch runs, e.g. that closing stops it.
@@ -15,9 +15,6 @@ struct BatchView: View {
         Form {
             Section {
                 BatchStatusRow(batch: batch)
-                if batch.expectsSummary {
-                    OverallSummary(batch: batch)
-                }
                 if batch.isBusy {
                     Button("Stop all", role: .destructive) { batch.stop() }
                 } else {
@@ -63,29 +60,6 @@ private struct BatchStatusRow: View {
     }
 }
 
-/// The summary of all recordings together, or what is happening to it.
-private struct OverallSummary: View {
-    let batch: TranscriptionBatch
-
-    var body: some View {
-        if let summary = batch.summary {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Summary of all recordings")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                Text(summary)
-                    .textSelection(.enabled)
-            }
-        } else if batch.summarizing {
-            Label("Writing a summary of all recordings…", systemImage: "hourglass")
-        } else if batch.isBusy {
-            Label("A summary of all recordings follows once they are transcribed.", systemImage: "text.alignleft")
-        } else {
-            Text("A summary of all recordings couldn't be written.")
-        }
-    }
-}
-
 /// Copy and share everything, and the playback speed.
 private struct BatchActions: View {
     let batch: TranscriptionBatch
@@ -106,11 +80,10 @@ private struct BatchActions: View {
     }
 }
 
-/// One recording: its heading, status, the summary behind a button, and the transcript.
+/// One recording: its heading, status and transcript.
 private struct BatchItemSection: View {
     let title: String
     let transcription: Transcription
-    @State private var showSummary = false
 
     var body: some View {
         Section {
@@ -119,15 +92,6 @@ private struct BatchItemSection: View {
                 Label(notice, systemImage: "info.circle")
             }
             if let record = transcription.record {
-                if transcription.summarizing || record.summary != nil {
-                    DisclosureGroup("Summary", isExpanded: $showSummary) {
-                        if let summary = record.summary {
-                            Text(summary).textSelection(.enabled)
-                        } else {
-                            Label("Writing a summary…", systemImage: "hourglass")
-                        }
-                    }
-                }
                 if transcription.paragraphs.isEmpty {
                     Text("No speech was found in the recording.")
                 }

@@ -3,9 +3,8 @@ import Observation
 import VerbaRelayKit
 
 /// Several recordings shared or chosen together: transcribed one after another, each with
-/// its own transcript and summary, then one summary of all of them. Each recording is
-/// saved to the history on its own, as if it had been shared alone. Used by the app and
-/// the share extension.
+/// its own transcript. Each recording is saved to the history on its own, as if it had
+/// been shared alone. Used by the app and the share extension.
 @MainActor
 @Observable
 final class TranscriptionBatch: Identifiable, Hashable {
@@ -14,17 +13,11 @@ final class TranscriptionBatch: Identifiable, Hashable {
     private(set) var current: Int?
     private(set) var isBusy = true
     private(set) var stopped = false
-    /// Waiting for the recordings' summaries, then writing the one of all of them.
-    private(set) var summarizing = false
-    /// The summary of all recordings together.
-    private(set) var summary: String?
 
-    let settings: AppSettings
     private let loads: [@MainActor () async throws -> AudioUpload]
     private var task: Task<Void, Never>?
 
     init(settings: AppSettings, pending: [AudioFiles.Pending]) {
-        self.settings = settings
         items = pending.map { Transcription(settings: settings, filename: $0.name, waiting: true) }
         loads = pending.map(\.load)
     }
@@ -47,9 +40,6 @@ final class TranscriptionBatch: Identifiable, Hashable {
         if stopped {
             return "Stopped. " + transcribed(records.count)
         }
-        if summarizing {
-            return "\(transcribed(records.count)) Writing the summaries…"
-        }
         if isBusy {
             return "Starting…"
         }
@@ -63,17 +53,6 @@ final class TranscriptionBatch: Identifiable, Hashable {
         done == items.count
             ? "All \(done) recordings are transcribed."
             : "\(done) of \(items.count) recordings were transcribed."
-    }
-
-    /// Whether a summary of all recordings is coming or there: it needs the summaries
-    /// switched on, Apple Intelligence, and text from at least two recordings.
-    var expectsSummary: Bool {
-        summary != nil || (settings.summarize && TextPolisher.isAvailable && !stopped
-            && (isBusy || recordsWithText.count >= 2))
-    }
-
-    private var recordsWithText: [TranscriptRecord] {
-        items.compactMap { $0.record }.filter { !$0.words.isEmpty }
     }
 
     func start() {
@@ -107,23 +86,7 @@ final class TranscriptionBatch: Identifiable, Hashable {
             return
         }
 
-        summarizing = true
         Announcer.say([outcome, "All recordings are transcribed."].compactMap { $0 }.joined(separator: " "))
-        for item in items {
-            await item.waitForSummary()
-        }
-        let records = recordsWithText
-        if settings.summarize, TextPolisher.isAvailable, records.count >= 2, !stopped {
-            // A recording without a summary of its own takes part with the start of its text.
-            let texts = records.map { $0.summary ?? String($0.text.prefix(1500)) }
-            let language = Polishing.mainLanguage(records.map(\.language))
-            let summary = await TextPolisher.summarizeRecordings(texts, language: language)
-            if let summary, !stopped {
-                self.summary = summary
-                Announcer.say("The summary of all recordings is ready at the top.")
-            }
-        }
-        summarizing = false
         isBusy = false
     }
 
@@ -141,22 +104,14 @@ final class TranscriptionBatch: Identifiable, Hashable {
         }
     }
 
-    /// Everything as text for Copy and Share: the summary of all recordings, then each
-    /// recording's heading, summary and transcript.
+    /// Everything as text for Copy and Share: each recording's heading and transcript.
     var text: String {
         var parts: [String] = []
-        if let summary {
-            parts.append("Summary of all recordings\n\n" + summary)
-        }
         for (index, item) in items.enumerated() {
-            guard let record = item.record else { continue }
-            var part = title(index)
-            if let summary = record.summary {
-                part += "\n\nSummary: " + summary
-            }
+            guard item.record != nil else { continue }
             let transcript = item.paragraphs.map(\.text).joined(separator: "\n\n")
-            part += "\n\n" + (transcript.isEmpty ? "No speech was found in the recording." : transcript)
-            parts.append(part)
+            parts.append(title(index) + "\n\n"
+                + (transcript.isEmpty ? "No speech was found in the recording." : transcript))
         }
         return parts.joined(separator: "\n\n\n")
     }

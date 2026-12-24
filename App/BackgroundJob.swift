@@ -138,8 +138,7 @@ final class BackgroundJob {
 
     private func tick() {
         let transcription = self.transcription
-        // The summary comes after the transcript; the task lasts until it is written.
-        if !transcription.isBusy, !transcription.summarizing {
+        if !transcription.isBusy {
             update()
             finish(success: transcription.phase == .done)
             return
@@ -178,8 +177,7 @@ final class BackgroundJob {
         units = min(next, Self.total)
         task.progress.completedUnitCount = units
 
-        let subtitle = transcription.phase == .done && transcription.summarizing
-            ? "Done. Writing a summary…" : transcription.statusText
+        let subtitle = transcription.statusText
         if title != shownTitle || subtitle != shownSubtitle {
             shownTitle = title
             shownSubtitle = subtitle

@@ -14,8 +14,6 @@ struct AppSettings: Codable, Equatable {
     var deviceFallback = true
     /// Fix punctuation with Apple Intelligence before showing the text.
     var polish = true
-    /// Add a short summary with Apple Intelligence.
-    var summarize = true
     /// Keep transcripts and recordings in the history.
     var keepHistory = true
     /// Playback speed of recordings.
@@ -36,7 +34,6 @@ struct AppSettings: Codable, Equatable {
         language = try container.decodeIfPresent(String.self, forKey: .language) ?? ""
         deviceFallback = try container.decodeIfPresent(Bool.self, forKey: .deviceFallback) ?? true
         polish = try container.decodeIfPresent(Bool.self, forKey: .polish) ?? true
-        summarize = try container.decodeIfPresent(Bool.self, forKey: .summarize) ?? true
         keepHistory = try container.decodeIfPresent(Bool.self, forKey: .keepHistory) ?? true
         playbackRate = try container.decodeIfPresent(Double.self, forKey: .playbackRate) ?? 1.0
         peerID = try container.decodeIfPresent(String.self, forKey: .peerID) ?? ""

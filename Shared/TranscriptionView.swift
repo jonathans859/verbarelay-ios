@@ -34,7 +34,7 @@ struct TranscriptionView: View {
             if let record = transcription.record {
                 RecordSections(
                     record: record, paragraphs: transcription.paragraphs, audioURL: transcription.audioURL,
-                    summarizing: transcription.summarizing, focusToken: transcription.focusRequest, copy: copy)
+                    focusToken: transcription.focusRequest, copy: copy)
             } else if !transcription.live.isEmpty {
                 Section {
                     ForEach(transcription.live) { item in

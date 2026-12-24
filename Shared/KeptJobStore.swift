@@ -37,7 +37,6 @@ struct KeptJob: Codable, Equatable {
     var peer: String?
     var peerFallback: Bool?
     var polish: Bool
-    var summarize: Bool
     var keepHistory: Bool
     var deviceFallback: Bool
 
@@ -89,8 +88,7 @@ enum KeptJobStore {
             id: id, filename: upload.filename, mimeType: upload.mimeType, audioName: audioName,
             session: session, language: settings.options.language, peer: settings.options.peer,
             peerFallback: settings.peerFallback, polish: settings.polish,
-            summarize: settings.summarize, keepHistory: settings.keepHistory,
-            deviceFallback: settings.deviceFallback)
+            keepHistory: settings.keepHistory, deviceFallback: settings.deviceFallback)
         try save(job)
         return job
     }
