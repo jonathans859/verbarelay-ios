@@ -23,7 +23,8 @@ self-hosted transcription service that runs Whisper on the computers you already
   on the server; otherwise the server chooses and the transcript says so.
 - When the server is unavailable or not set up, the iPhone transcribes the recording
   itself with Apple's speech model (iOS 26). It uses the language chosen in the app,
-  or the iPhone's language.
+  or the iPhone's language. A server that doesn't answer within 5 seconds before the
+  upload counts as unavailable.
 - Apple Intelligence fixes punctuation and capitalisation before the text is shown. It
   never changes the words: only punctuation and case are taken from its answer.
 - History of every transcript and its recording, including those from the share sheet.

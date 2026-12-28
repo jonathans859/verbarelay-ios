@@ -327,6 +327,34 @@ final class Box<T: Sendable>: @unchecked Sendable {
     }
 }
 
+@Test func anyAnswerMeansReachable() async throws {
+    let transport = FakeTransport(status: 401, body: "")
+    let (client, _, _) = try setUp(transport)
+    try await client.checkReachable()
+    #expect(transport.lastRequest.value?.timeoutInterval == 5)
+    #expect(transport.lastRequest.value?.url?.path == "/api/v1/status")
+}
+
+@Test func noAnswerMeansUnreachable() async throws {
+    let client = VerbaRelayClient(
+        config: ServerConfig(baseURL: URL(string: "https://vr.example.com")!, token: "secret"),
+        transport: SilentTransport())
+    await #expect(throws: VerbaRelayError.self) { try await client.checkReachable() }
+}
+
+/// A server that never answers.
+struct SilentTransport: HTTPTransport {
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        throw VerbaRelayError("The VerbaRelay server stopped answering.", code: "timeout")
+    }
+
+    func lines(
+        _ request: URLRequest, bodyFile: URL?
+    ) async throws -> (HTTPURLResponse, AsyncThrowingStream<String, Error>) {
+        throw VerbaRelayError("The VerbaRelay server stopped answering.", code: "timeout")
+    }
+}
+
 struct FakeTransport: HTTPTransport {
     let status: Int
     let body: String

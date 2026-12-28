@@ -235,6 +235,18 @@ final class Transcription: Identifiable, Hashable {
     private func transcribe(_ upload: inout AudioUpload) async throws -> TranscriptRecord {
         if let client {
             do {
+                if settings.deviceFallback {
+                    // The background transfer service doesn't report an unreachable server:
+                    // it retries for hours. Without the fallback, that wait is wanted.
+                    phase = .uploading
+                    do {
+                        try await client.checkReachable()
+                    } catch {
+                        try Task.checkCancellation()
+                        throw error
+                    }
+                    try Task.checkCancellation()
+                }
                 return try await transcribeOnServer(client, &upload)
             } catch is CancellationError {
                 throw CancellationError()

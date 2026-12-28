@@ -47,6 +47,18 @@ public struct VerbaRelayClient: Sendable {
         }
     }
 
+    /// Throws when nothing answers at the server's address within `timeout` seconds. Any
+    /// answer will do, even a refusal: the upload then gets the same one, with its reason.
+    public func checkReachable(timeout: TimeInterval = 5) async throws {
+        var request = makeRequest("status")
+        request.timeoutInterval = timeout
+        do {
+            _ = try await transport.send(request)
+        } catch {
+            throw Self.transportError(error)
+        }
+    }
+
     /// Uploads a recording and reports the job's progress until the transcript is done.
     /// `workDirectory` holds the upload body while it is sent; the file is removed at the end.
     public func transcribe(
