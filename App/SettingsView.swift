@@ -38,6 +38,13 @@ struct SettingsView: View {
                     : "Choosing one needs allow_peer_selection = true on the server; otherwise the server chooses and the transcript says so.")
             }
             Section {
+                ParallelSlider(value: $settings.parallelTranscriptions)
+            } header: {
+                Text("Several recordings").accessibilityAddTraits(.isHeader)
+            } footer: {
+                Text("How many recordings are uploaded and transcribed at the same time when you share or choose several. 1 does them one after another. Transcription and punctuation on this iPhone still run one at a time.")
+            }
+            Section {
                 Toggle("Transcribe on this iPhone if the server is unavailable", isOn: $settings.deviceFallback)
                 Toggle("Fix punctuation with Apple Intelligence", isOn: $settings.polish)
                 Toggle("Keep transcripts and recordings in History", isOn: $settings.keepHistory)
@@ -79,6 +86,7 @@ struct SettingsView: View {
         current.peerID = settings.peerID
         current.peerName = settings.peerName
         current.peerFallback = settings.peerFallback
+        current.parallelTranscriptions = settings.parallelTranscriptions
         SettingsStore.save(current)
     }
 
@@ -117,6 +125,35 @@ struct SettingsView: View {
     private func report(_ message: String) {
         status = message
         Announcer.say(message, queued: false)
+    }
+}
+
+/// From one recording at a time up to five side by side.
+private struct ParallelSlider: View {
+    @Binding var value: Int
+
+    private var range: ClosedRange<Int> { ParallelLimit.range }
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            // VoiceOver reads this on the slider itself.
+            Text("At the same time: \(value)")
+                .accessibilityHidden(true)
+            Slider(
+                value: Binding(get: { Double(value) }, set: { value = Int($0.rounded()) }),
+                in: Double(range.lowerBound)...Double(range.upperBound), step: 1
+            )
+            .accessibilityLabel("Recordings at the same time")
+            .accessibilityValue("\(value)")
+            // One swipe is one recording, not a tenth of the slider.
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: value = ParallelLimit.clamped(value + 1)
+                case .decrement: value = ParallelLimit.clamped(value - 1)
+                @unknown default: break
+                }
+            }
+        }
     }
 }
 

@@ -10,7 +10,8 @@ self-hosted transcription service that runs Whisper on the computers you already
   transcribes right there, without opening the app.
 - Transcribe audio or video files chosen in the app.
 - Several recordings at once, shared together or chosen together: they are transcribed
-  one after another on one screen, each under its own heading (VoiceOver's headings
+  one after another, or up to five at the same time (Settings, Several recordings; the
+  default is one), on one screen, each under its own heading (VoiceOver's headings
   rotor jumps between them). Copy or share everything in one go. Each recording is also
   saved to the history on its own.
 - Shows progress as it happens: uploading, waiting for a free computer, which
@@ -65,7 +66,7 @@ The address must use https.
 
 - `VerbaRelayKit/`: Swift package with the server client (including kept jobs that
   outlive the connection), server-sent events parser,
-  the upload body writer (streams large files from disk), paragraph grouping, word
+  the limit on parallel recordings, the upload body writer (streams large files from disk), paragraph grouping, word
   times, the punctuation transfer and the Ogg Opus to CAF converter. No
   Apple-only frameworks except the URLSession transport, so it builds and tests on
   Linux and Windows.

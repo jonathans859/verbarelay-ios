@@ -60,6 +60,9 @@ final class BackgroundTransfers: NSObject, URLSessionDataDelegate, URLSessionDow
         configuration.sharedContainerIdentifier = HistoryStore.group
         configuration.sessionSendsLaunchEvents = true
         configuration.isDiscretionary = false
+        // Up to five jobs side by side, each with an upload and a waiting result request:
+        // more than the default of six connections, or uploads would queue behind waits.
+        configuration.httpMaximumConnectionsPerHost = 2 * ParallelLimit.range.upperBound + 2
         // A limit on silence, not on the job. The result request sets its own, shorter one
         // (the server sends a space every 15 seconds); a server without kept jobs is
         // silent on the upload until the transcript is done.
