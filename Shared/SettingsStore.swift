@@ -24,6 +24,8 @@ struct AppSettings: Codable, Equatable {
     var peerName = ""
     /// Use another computer when the chosen one is busy or offline.
     var peerFallback = true
+    /// How many recordings of a batch are uploaded and transcribed at the same time.
+    var parallelTranscriptions = 1
 
     init() {}
 
@@ -39,6 +41,8 @@ struct AppSettings: Codable, Equatable {
         peerID = try container.decodeIfPresent(String.self, forKey: .peerID) ?? ""
         peerName = try container.decodeIfPresent(String.self, forKey: .peerName) ?? ""
         peerFallback = try container.decodeIfPresent(Bool.self, forKey: .peerFallback) ?? true
+        parallelTranscriptions = ParallelLimit.clamped(
+            try container.decodeIfPresent(Int.self, forKey: .parallelTranscriptions) ?? 1)
     }
 
     var config: ServerConfig? {

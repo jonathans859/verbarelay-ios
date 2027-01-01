@@ -2,24 +2,30 @@ import Foundation
 import Observation
 import VerbaRelayKit
 
-/// Several recordings shared or chosen together: transcribed one after another, each with
-/// its own transcript. Each recording is saved to the history on its own, as if it had
+/// Several recordings shared or chosen together: transcribed one after another, or several
+/// at the same time (`AppSettings.parallelTranscriptions`), each with its own transcript. Each recording is saved to the history on its own, as if it had
 /// been shared alone. Used by the app and the share extension.
 @MainActor
 @Observable
 final class TranscriptionBatch: Identifiable, Hashable {
     let items: [Transcription]
-    /// The recording being transcribed now.
-    private(set) var current: Int?
+    /// The recordings being transcribed now.
+    private(set) var running: Set<Int> = []
     private(set) var isBusy = true
     private(set) var stopped = false
 
     private let loads: [@MainActor () async throws -> AudioUpload]
+    /// How many recordings may be transcribed at the same time.
+    private let limit: Int
     private var task: Task<Void, Never>?
 
     init(settings: AppSettings, pending: [AudioFiles.Pending]) {
         items = pending.map { Transcription(settings: settings, filename: $0.name, waiting: true) }
         loads = pending.map(\.load)
+        limit = ParallelLimit.clamped(settings.parallelTranscriptions)
+        // Side by side, the progress of each would talk over the others: only the batch
+        // speaks then.
+        if limit > 1 { items.forEach { $0.announces = false } }
     }
 
     nonisolated static func == (lhs: TranscriptionBatch, rhs: TranscriptionBatch) -> Bool { lhs === rhs }
@@ -33,8 +39,12 @@ final class TranscriptionBatch: Identifiable, Hashable {
     /// One sentence for the status row at the top.
     var statusText: String {
         let count = items.count
-        if let current {
-            return "Transcribing recording \(current + 1) of \(count)…"
+        if !stopped, let first = running.min() {
+            if limit == 1 {
+                return "Transcribing recording \(first + 1) of \(count)…"
+            }
+            let done = items.filter { !$0.isBusy }.count
+            return "Transcribing \(running.count) of \(count) recordings, \(done) finished…"
         }
         let records = items.compactMap { $0.record }
         if stopped {
@@ -68,26 +78,47 @@ final class TranscriptionBatch: Identifiable, Hashable {
     }
 
     private func run() async {
-        // What happened to the previous recording, said together with the start of the
-        // next one: starting a recording interrupts VoiceOver.
-        var outcome: String?
-        for index in items.indices {
-            if stopped { break }
-            current = index
-            let position = "Recording \(index + 1) of \(items.count)."
-            items[index].run(loads[index], intro: [outcome, position].compactMap { $0 }.joined(separator: " "))
-            await items[index].waitForTranscript()
-            outcome = self.outcome(index)
-        }
-        current = nil
+        let last = limit == 1 ? await runInTurn() : await runSideBySide()
+        running = []
         if stopped {
             items.forEach { $0.skip() }
             isBusy = false
             return
         }
 
-        Announcer.say([outcome, "All recordings are transcribed."].compactMap { $0 }.joined(separator: " "))
         isBusy = false
+        let closing = limit == 1 ? "All recordings are transcribed." : statusText
+        Announcer.say([last, closing].compactMap { $0 }.joined(separator: " "))
+    }
+
+    /// One after another. Returns what is still to be said about the last one.
+    private func runInTurn() async -> String? {
+        // What happened to the previous recording, said together with the start of the
+        // next one: starting a recording interrupts VoiceOver.
+        var outcome: String?
+        for index in items.indices {
+            if stopped { break }
+            running = [index]
+            let position = "Recording \(index + 1) of \(items.count)."
+            items[index].run(loads[index], intro: [outcome, position].compactMap { $0 }.joined(separator: " "))
+            await items[index].waitForTranscript()
+            outcome = self.outcome(index)
+        }
+        return outcome
+    }
+
+    /// Up to `limit` at once; each is announced as it ends.
+    private func runSideBySide() async -> String? {
+        Announcer.say("Transcribing \(items.count) recordings, up to \(limit) at the same time.")
+        await forEachLimited(count: items.count, limit: limit) { [weak self] index in
+            guard let self, !self.stopped else { return }
+            self.running.insert(index)
+            self.items[index].run(self.loads[index])
+            await self.items[index].waitForTranscript()
+            self.running.remove(index)
+            if !self.stopped, let outcome = self.outcome(index) { Announcer.say(outcome) }
+        }
+        return nil
     }
 
     private func outcome(_ index: Int) -> String? {

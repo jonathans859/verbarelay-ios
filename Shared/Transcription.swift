@@ -57,6 +57,11 @@ final class Transcription: Identifiable, Hashable {
     /// Whether the app is in the background, where the clean-up waits until the
     /// transcript is on screen again. The share extension leaves it false.
     var isInBackground: @MainActor () -> Bool = { false }
+    /// Off when several recordings run side by side: the batch speaks for them.
+    var announces = true
+    /// The phone's models take one recording at a time, however many run side by side.
+    private static let speechGate = SerialGate()
+    private static let polishGate = SerialGate()
     private let client: VerbaRelayClient?
     private var task: Task<Void, Never>?
     private var cleanUpTask: Task<Void, Never>?
@@ -99,7 +104,7 @@ final class Transcription: Identifiable, Hashable {
     var statusText: String {
         switch phase {
         case .waiting:
-            return "Waiting for the recordings before it."
+            return "Waiting for its turn."
         case .preparing:
             return "Reading the file…"
         case .uploading:
@@ -155,7 +160,7 @@ final class Transcription: Identifiable, Hashable {
     func run(_ load: @escaping @MainActor () async throws -> AudioUpload, intro: String? = nil) {
         phase = .preparing
         let start = client == nil ? "Transcribing on this iPhone." : "Uploading."
-        Announcer.say(intro.map { "\($0) \(start)" } ?? start, queued: false)
+        say(intro.map { "\($0) \(start)" } ?? start, queued: false)
         task = Task { [weak self] in
             var upload: AudioUpload
             do {
@@ -252,7 +257,7 @@ final class Transcription: Identifiable, Hashable {
                 throw CancellationError()
             } catch let error as VerbaRelayError where settings.deviceFallback && Self.deviceCanTry(error) {
                 notices.append("\(error.message) This iPhone transcribed the recording instead.")
-                Announcer.say("\(error.message) Transcribing on this iPhone.")
+                say("\(error.message) Transcribing on this iPhone.")
                 live = []
                 peers = [:]
                 parts = 1
@@ -319,12 +324,15 @@ final class Transcription: Identifiable, Hashable {
     }
 
     private func transcribeOnDevice(_ upload: AudioUpload) async throws -> TranscriptRecord {
-        phase = .onDevice("Transcribing on this iPhone…")
-        let result = try await LocalTranscriber.transcribe(
-            AudioFiles.playable(upload.fileURL), language: settings.options.language,
-            status: { [weak self] text in self?.phase = .onDevice(text) },
-            duration: { [weak self] ms in self?.durationMs = ms },
-            segment: { [weak self] segment in self?.live.append(LiveSegment(part: 0, segment: segment)) })
+        phase = .onDevice("Waiting for this iPhone to be free…")
+        let result = try await Self.speechGate.run {
+            phase = .onDevice("Transcribing on this iPhone…")
+            return try await LocalTranscriber.transcribe(
+                AudioFiles.playable(upload.fileURL), language: settings.options.language,
+                status: { [weak self] text in self?.phase = .onDevice(text) },
+                duration: { [weak self] ms in self?.durationMs = ms },
+                segment: { [weak self] segment in self?.live.append(LiveSegment(part: 0, segment: segment)) })
+        }
         try Task.checkCancellation()
         durationMs = result.durationMs
         return TranscriptRecord(
@@ -382,14 +390,14 @@ final class Transcription: Identifiable, Hashable {
             self.parts = max(parts, 1)
             phase = .queued
             let split = parts > 1 ? ", split into \(parts) parts" : ""
-            Announcer.say("Uploaded. \(Durations.spoken(ms: durationMs)) of audio\(split).")
+            say("Uploaded. \(Durations.spoken(ms: durationMs)) of audio\(split).")
         case .notice(let message):
             notices.append(message)
         case .assigned(let part, let peer):
             let first = peers.isEmpty
             peers[part] = peer
             phase = .transcribing
-            if first { Announcer.say("Transcribing on \(peer).") }
+            if first { say("Transcribing on \(peer).") }
         case .segment(let part, let segment):
             phase = .transcribing
             live.append(LiveSegment(part: part, segment: segment))
@@ -403,13 +411,17 @@ final class Transcription: Identifiable, Hashable {
 
     private func polish(_ record: TranscriptRecord) async throws -> TranscriptRecord {
         let chunks = Polishing.chunks(record.words)
-        Announcer.say("Fixing punctuation.")
+        say("Fixing punctuation.")
         var words: [TimedWord] = []
         var changed = false
         for (index, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
             phase = .polishing(index + 1, chunks.count)
-            if let cleaned = await TextPolisher.clean(chunk, language: record.language) {
+            let language = record.language
+            let answer = try await Self.polishGate.run {
+                await TextPolisher.clean(chunk, language: language)
+            }
+            if let cleaned = answer {
                 words += cleaned
                 changed = true
             } else {
@@ -445,16 +457,21 @@ final class Transcription: Identifiable, Hashable {
         phase = .done
         end()
         if paragraphs.isEmpty {
-            Announcer.say("Done. No speech was found in the recording.")
+            say("Done. No speech was found in the recording.")
             return
         }
         // Moving VoiceOver to the text says enough; an announcement would be cut off.
         focusRequest = UUID()
     }
 
+    private func say(_ text: String, queued: Bool = true) {
+        guard announces else { return }
+        Announcer.say(text, queued: queued)
+    }
+
     private func fail(_ message: String) {
         phase = .failed(message)
-        Announcer.say(message)
+        say(message)
         end()
     }
 
